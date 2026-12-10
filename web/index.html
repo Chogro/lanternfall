@@ -4,28 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lanternfall</title>
-<meta name="claude:search" content="Lanternfall is a co-op survivors-style action game for one or two players sharing a keyboard, gamepads or a touch screen. Lantern-carrying heroes auto-fire weapons at waves of shadow creatures in a dark meadow, gather light to level up, choose upgrades, revive a fallen partner and hold out for twelve minutes until dawn. A horde survival or bullet-heaven game with a shared beam weapon between the two heroes.">
+<meta name="claude:search" content="Lanternfall is an endless co-op survivors-style action game for one to four players on one keyboard, gamepads, touch, or online. Ten lantern-carrying hero classes auto-fire weapons at ever harder waves of shadow creatures, level up without limit, choose upgrades of rising rarity, evolve weapons, unlock synergies, wear gear and sets, hatch relics, and visit a shop every five waves. Gold buys permanent armory upgrades and a talent tree grows with each run. AI helpers can fill empty places.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Grenze:wght@600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
-/* VOICE occasion: a night-time arcade game for two, playful but moody
+/* VOICE occasion: a night-time arcade game for up to four, playful but moody
    IDEA a lantern-lit meadow at night; light keeps you alive and the dark is full of eyes
-   PICTURE the live playfield itself: two heroes, their pooled light and the horde pressing in
-   COLOUR deep pine night ground, cream lantern light, coral for player 1, aqua for player 2, mint for light gems
+   PICTURE the live playfield itself: the heroes, their pooled light and the horde pressing in
+   COLOUR deep pine night ground, cream lantern light; coral, aqua, gold and violet for players 1 to 4; rarity colours on upgrades and gear
    TYPE Grenze for names and numbers, Nunito for everything read
-   LAYOUT slim header, playfield fills the rest; menus sit low so the scene stays visible; phones stack */
-:root{color-scheme:dark;--bg:#07120f;--panel:rgba(8,22,18,.88);--edge:#2b5649;--ink:#eef3e6;--mute:#a9bfb3;--p1:#ff6b57;--p2:#4fd6ff;--mint:#7dffb0}
+   LAYOUT slim header, playfield fills the rest; menus float over the scene and scroll when tall; phones stack */
+:root{color-scheme:dark;--bg:#07120f;--panel:rgba(8,22,18,.92);--edge:#2b5649;--ink:#eef3e6;--mute:#a9bfb3;--p1:#ff6b57;--p2:#4fd6ff;--p3:#ffd25a;--p4:#c08cff;--mint:#7dffb0;--card:#0d241e;--line:#234a3e}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
 #app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
 header{display:flex;align-items:center;gap:16px;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));background:#0b1c17;border-bottom:1px solid #18362d;flex-wrap:wrap}
 h1{font:700 26px/1 Grenze,Georgia,serif;margin:0}
-.keys{display:flex;gap:16px;flex-wrap:wrap;color:var(--mute);font-size:14px;margin-right:auto}
+.keys{display:flex;gap:14px;flex-wrap:wrap;color:var(--mute);font-size:13px;margin-right:auto}
 .keys b{font-weight:800}
-.c1{color:var(--p1)}
-.c2{color:var(--p2)}
+.c1{color:var(--p1)}.c2{color:var(--p2)}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .hb{display:flex;gap:8px;margin-left:auto}
@@ -33,54 +32,55 @@ button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .hb button:disabled{opacity:.45;cursor:default}
 #stage{position:relative;overflow:hidden}
 #cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.ov{position:absolute;inset:0;display:grid;place-items:center;padding:16px;overflow:auto}
+.ov{position:absolute;inset:0;display:grid;padding:16px;overflow:auto}
 .ov[hidden]{display:none}
-.dim{background:rgba(3,9,7,.55)}
-#title{align-items:end}
-.panel{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:clamp(16px,2.4vw,24px);width:min(860px,100%)}
-.panel h2{font:700 clamp(28px,4vw,40px)/1.05 Grenze,Georgia,serif;margin:0 0 6px;text-wrap:balance}
-.lead{margin:0 0 14px;color:var(--mute);max-width:68ch;font-size:15px}
-.slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.slot{border:1px solid #234a3e;border-radius:14px;padding:12px;background:rgba(255,255,255,.025);display:grid;grid-template-columns:88px minmax(0,1fr);gap:12px;align-items:start}
-.slot.empty{grid-template-columns:minmax(0,1fr);align-content:center;justify-items:start;min-height:170px}
-.slot.p1{--pc:var(--p1)}
-.slot.p2{--pc:var(--p2)}
+.dim{background:rgba(3,9,7,.6)}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:clamp(14px,2.2vw,24px);width:min(1180px,100%);margin:auto}
+#title .panel{margin:auto auto 0}
+.panel h2{font:700 clamp(26px,3.6vw,40px)/1.05 Grenze,Georgia,serif;margin:0 0 6px;text-wrap:balance}
+.panel h3{font:700 20px/1.2 Grenze,Georgia,serif;margin:14px 0 8px}
+.lead{margin:0 0 12px;color:var(--mute);max-width:80ch;font-size:15px}
+.lead b{color:var(--ink)}
+.top{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:6px 16px;font-weight:800;font-size:14px;margin-right:auto}
+.coin{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:#ffcf4a;box-shadow:inset -2px -2px 0 #c9951c;margin-right:.35em;vertical-align:-.05em}
+.tm{display:flex;flex-wrap:wrap;gap:8px}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.slot{--pc:var(--p1);border:1px solid var(--line);border-radius:14px;padding:12px;background:rgba(255,255,255,.025);display:flex;flex-direction:column;gap:6px}
+.slot.p2{--pc:var(--p2)}.slot.p3{--pc:var(--p3)}.slot.p4{--pc:var(--p4)}
 .slot.ready{border-color:var(--pc);background:color-mix(in srgb,var(--pc) 8%,transparent)}
+.slot.empty{justify-content:center;min-height:150px}
+.hero{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px;align-items:center}
 .por{width:88px;height:88px;border-radius:12px;background:#0c211b}
 .who{display:flex;justify-content:space-between;align-items:center;color:var(--pc);font-weight:800;font-size:14px}
 .leave{background:none;border:0;color:var(--mute);font-size:13px;min-height:32px;padding:0 4px;text-decoration:underline}
-.pick{display:flex;align-items:center;gap:6px;margin:2px 0}
-.pick b{font:700 24px/1.1 Grenze,Georgia,serif;flex:1;text-align:center;white-space:nowrap}
-.arw{width:40px;height:40px;flex:none;border-radius:10px;border:1px solid var(--edge);background:#102822;font-size:22px;line-height:1}
-.bl{margin:4px 0 8px;font-size:14px;color:var(--mute)}
-.st{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 10px;font-size:13px}
-.st dt{color:var(--mute)}
-.st dd{margin:0;font-weight:800}
-.join,.rdy,.big{min-height:44px;padding:8px 20px;border-radius:12px;border:2px solid var(--pc,var(--mint));background:var(--pc,var(--mint));color:#06120e;font-weight:800;font-size:16px}
-.rdy[aria-pressed=false]{background:transparent;color:var(--pc)}
-.join{margin:8px 0 2px}
-.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.hn{display:block;font:700 23px/1.1 Grenze,Georgia,serif;text-align:center;overflow-wrap:anywhere}
+.pick{display:flex;align-items:center;gap:4px;margin-top:4px}
+.arw{width:34px;height:34px;flex:none;border-radius:10px;border:1px solid var(--edge);background:#102822;font-size:20px;line-height:1}
+.role{flex:1;text-align:center;color:var(--pc);font-weight:800;font-size:13px;line-height:1.2}
+.bl{margin:0;font-size:14px;color:var(--mute)}
+.st{display:grid;gap:2px;margin:0;font-size:13px}
+.st div{display:flex;gap:8px;align-items:center}
+.st dt{color:var(--mute);width:4.2em}
+.st dd{margin:0;font-weight:800;display:flex;align-items:center;gap:6px}
+.sb{display:inline-block;width:72px;height:6px;border-radius:3px;background:rgba(255,255,255,.1)}
+.sb i{display:block;height:100%;border-radius:3px;background:var(--pc)}
+.wp,.tl{margin:0;font-size:13px;color:var(--mute)}
+.wp b{color:var(--ink)}
+.gal{display:flex;flex-wrap:wrap;gap:4px}
+.mini{width:36px;height:36px;padding:0;border-radius:8px;border:1px solid var(--line);background:#0c211b;display:grid;place-items:center}
+.mini canvas{width:34px;height:34px;display:block}
+.mini.on{border:2px solid var(--pc)}
+.join,.rdy,.big{min-height:44px;padding:8px 18px;border-radius:12px;border:2px solid var(--pc,var(--mint));background:var(--pc,var(--mint));color:#06120e;font-weight:800;font-size:16px}
+.rdy[aria-pressed=false]{background:transparent;color:var(--pc,var(--mint))}
+.rdy.sm,.ghost.sm{min-height:36px;padding:4px 12px;font-size:14px}
+.hint{font-size:13px;color:var(--mute);margin:0}
 #tStatus{margin:12px 0 0;font-weight:700}
-.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.cols.solo{grid-template-columns:minmax(0,1fr)}
-.col{display:grid;gap:8px;align-content:start}
-.col.p1{--pc:var(--p1)}
-.col.p2{--pc:var(--p2)}
-.ch{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
-.ch b{color:var(--pc)}
-.ch span{font-size:13px;color:var(--mute)}
-.opt{display:grid;gap:2px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid #234a3e;background:#0d241e;min-height:44px}
-.opt:hover{border-color:var(--pc)}
-.opt.sel{border:2px solid var(--pc);background:#123129;padding:11px 13px}
-.on{font-weight:800;font-size:17px}
-.tg{font-size:13px;color:var(--pc);font-weight:700}
-.ds{font-size:14px;color:var(--mute)}
-.col.done .opt{opacity:.4;pointer-events:none}
-.opt.tal{background:#1b2416;border-color:#4d4a26}
-.opt.tal.sel{background:#232e1a}
-.opt.tal .tg{color:#ffd27a}
-.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.row.sm{margin-top:4px;gap:6px}
 .ghost{min-height:44px;padding:8px 18px;border-radius:12px;border:1px solid var(--edge);background:#102822;font-weight:700}
+.ghost[aria-pressed=true]{border-color:var(--mint);background:#173a30}
+.ghost:disabled{opacity:.45;cursor:default}
 .narrow{width:min(520px,100%)}
 .online{margin-top:14px;padding-top:14px;border-top:1px solid #1d3d33}
 .orow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -90,34 +90,89 @@ button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .ojoin label{font-size:14px;color:var(--mute)}
 .ojoin input{width:6.2em;min-height:44px;font:800 16px/1 Nunito,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;padding:8px 10px;border-radius:10px;border:1px solid var(--edge);background:#0c211b;color:var(--ink)}
 .ojoin input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
-.ghost:disabled,.ojoin input:disabled{opacity:.45;cursor:default}
+.ojoin input:disabled{opacity:.45}
 .olist{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .olist:empty{display:none}
 .rs{margin:0;font-weight:800;color:var(--pc)}
+/* level-ups */
+.cols{display:grid;gap:14px}
+.cols.n1{grid-template-columns:minmax(0,620px);justify-content:center}
+.cols.n2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cols.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cols.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.col{--pc:var(--p1);display:grid;gap:8px;align-content:start}
+.col.p2{--pc:var(--p2)}.col.p3{--pc:var(--p3)}.col.p4{--pc:var(--p4)}
+.ch{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.ch b{color:var(--pc)}
+.ch span{font-size:13px;color:var(--mute)}
+.opt{--rc:#d5dccf;display:grid;gap:1px;text-align:left;padding:11px 13px;border-radius:12px;border:1px solid color-mix(in srgb,var(--rc) 45%,var(--line));background:var(--card);min-height:44px}
+.opt:hover{border-color:var(--rc)}
+.opt.sel{border:2px solid var(--pc);padding:10px 12px;background:#123129}
+.opt.r3,.opt.k-u,.opt.k-e,.opt.k-s{box-shadow:0 0 18px color-mix(in srgb,var(--rc) 30%,transparent);background:color-mix(in srgb,var(--rc) 7%,var(--card))}
+.opt.k-x{background:#2a1218}
+.rn{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--rc)}
+.on{font-weight:800;font-size:17px}
+.tg{font-size:13px;color:var(--pc);font-weight:700}
+.ds{font-size:14px;color:var(--mute)}
+.col.done .opt{opacity:.4;pointer-events:none}
 .col.theirs .opt{pointer-events:none;opacity:.5}
+/* shop and armory */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.ptab{min-height:40px;padding:6px 14px;border-radius:10px;border:1px solid var(--edge);background:#102822;font-weight:800;color:var(--pc)}
+.ptab.on{border:2px solid var(--pc);background:color-mix(in srgb,var(--pc) 12%,#102822)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.item{--ic:#d5dccf;display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ic) 45%,var(--line));background:var(--card)}
+.item b{color:var(--ic);font-weight:800}
+.item.empty{opacity:.6}
+.ik{font-size:12px;color:var(--mute);font-weight:700}
+.ia{font-size:13px}
+.setb{display:block;margin-top:4px;color:var(--mute)}
+.setb.on{color:var(--mint)}
+.down{display:block;margin-top:4px;color:#ff8da0;font-weight:700}
+.prog{font-size:13px;color:#ffe7b0;font-weight:700}
+.buy{margin-top:auto;min-height:40px;padding:4px 12px;border-radius:10px;border:2px solid var(--mint);background:var(--mint);color:#06120e;font-weight:800}
+.buy:disabled{opacity:.5;background:transparent;color:var(--mute);border-color:var(--edge);cursor:default}
+.arm{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px}
+.ar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);align-content:start}
+.ar .rk{text-align:right;color:var(--mute);font-weight:800}
+.ar .ds{grid-column:1/-1;font-size:13px}
+.ar button{grid-column:1/-1;margin-top:6px}
+.tree{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.br{display:flex;flex-direction:column;gap:6px}
+.br h3{margin:0 0 2px}
+.node{display:grid;gap:1px;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.node .rk{font-size:12px;color:var(--mute);font-weight:800}
+.node .ds{font-size:13px}
+.node.has{border-color:var(--mint)}
+.node.lock{opacity:.45}
+.node[aria-disabled=true]{cursor:default}
+.tagp{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;border:1px dashed var(--pc);color:var(--pc);font-weight:800}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15px;margin-top:8px}
 th,td{padding:8px 6px;border-bottom:1px solid #1d3d33;text-align:left;vertical-align:top}
 th{color:var(--mute);font-weight:700;font-size:13px}
 th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-@media(max-width:760px){.keys{display:none}.slots,.cols{grid-template-columns:minmax(0,1fr)}h1{font-size:22px}.slot.empty{min-height:0;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:12px}.slot.empty .who{grid-column:1/-1}.slot.empty .join{margin:0}.slot.empty .hint{margin:0}.lead{font-size:14px}}
-@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.panel h2{font-size:28px}}
+@media(max-width:1150px){.slots,.cols.n4{grid-template-columns:repeat(2,minmax(0,1fr))}.cols.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.tree{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.keys{display:none}.slots,.cols.n2,.cols.n3,.cols.n4,.tree{grid-template-columns:minmax(0,1fr)}h1{font-size:22px}.lead{font-size:14px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
 </style>
 </head>
 <body>
 <div id="app">
   <header>
     <h1>Lanternfall</h1>
-    <div class="keys"><span><b class="c1">P1</b> WASD, Space</span><span><b class="c2">P2</b> Arrows, Enter</span><span>Esc pauses, M mutes</span></div>
-    <div class="hb"><button id="bPause" disabled>Pause</button><button id="bSnd" aria-pressed="true">Sound on</button></div>
+    <div class="keys"><span><b class="c1">P1</b> WASD, Space</span><span><b class="c2">P2</b> Arrows, Enter</span><span>Gamepads join with A</span><span>Esc pauses, M mutes</span></div>
+    <div class="hb"><button id="bPause" disabled>Pause</button><button id="bSnd" aria-pressed="true">Sound on</button><button id="bQuit" hidden>Quit</button></div>
   </header>
   <main id="stage">
     <canvas id="cv" aria-label="Game field"></canvas>
 
     <section id="title" class="ov">
       <div class="panel">
-        <h2>Survive the night, together</h2>
-        <p class="lead">Weapons fire on their own. Move, gather the light that foes drop, and take an upgrade at every level. If a hero falls, stand beside them to bring them back. Dawn comes at 12:00.</p>
+        <h2>Survive the endless night</h2>
+        <p class="lead">Weapons fire on their own. Gather the light foes drop to level up, without limit. Every wave is harder, every fifth brings a boss and then the shop. Gold you earn stays yours for gear and the armory. Up to four can play, and AI helpers fill any open place.</p>
+        <div class="top"><div class="bar" id="tBar"></div>
+          <div class="tm" id="tMenu"><button class="ghost sm" data-meta="armory">Armory</button><button class="ghost sm" data-meta="talents">Talent tree</button><button class="ghost sm" data-meta="mutators">Mutators</button><button class="ghost sm" data-meta="settings">Settings</button></div></div>
         <div class="slots" id="slots"></div>
         <p id="tStatus"></p>
         <div class="online">
@@ -134,15 +189,34 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
           <div class="orow"><b>Desktop app</b><button class="ghost" id="bApp">Install as app</button></div>
           <p class="hint" id="appMsg"></p>
         </div>
-        <p class="hint">Gamepads work in most browsers. On a touch screen, drag on your half of the field to move.</p>
+      </div>
+    </section>
+
+    <section id="meta" class="ov dim" hidden>
+      <div class="panel">
+        <h2>Between runs</h2>
+        <div class="tabs" id="mTabs"><button class="ghost sm" data-tab="armory">Armory</button><button class="ghost sm" data-tab="talents">Talent tree</button><button class="ghost sm" data-tab="mutators">Mutators</button><button class="ghost sm" data-tab="settings">Settings</button></div>
+        <div id="mBody"></div>
+        <div class="row"><button class="big" id="mClose">Back to heroes</button></div>
       </div>
     </section>
 
     <section id="lvl" class="ov dim" hidden>
       <div class="panel">
         <h2 id="lvT">Level 2</h2>
-        <p class="lead">Each hero takes one upgrade.</p>
+        <p class="lead" id="lvL">Each hero takes one upgrade.</p>
         <div id="lvCols" class="cols"></div>
+      </div>
+    </section>
+
+    <section id="shop" class="ov dim" hidden>
+      <div class="panel">
+        <h2 id="shT">Wave cleared</h2>
+        <p class="lead" id="shL"></p>
+        <div class="tabs" id="shWho"></div>
+        <div class="tabs" id="shTabs"><button class="ghost sm" data-tab="wares">Wares</button><button class="ghost sm" data-tab="gear">Gear and bag</button><button class="ghost sm" data-tab="armory">Armory</button><button class="ghost sm" data-tab="talents">Talent tree</button></div>
+        <div id="shBody"></div>
+        <div class="row" id="shReady"></div>
       </div>
     </section>
 
@@ -150,7 +224,7 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div class="panel narrow">
         <h2 id="pT">Paused</h2>
         <p class="lead" id="pL">Press Esc or P to carry on.</p>
-        <div class="row"><button class="big" id="pRes">Resume</button><button class="ghost" id="pRe">Restart</button><button class="ghost" id="pQuit">Change heroes</button></div>
+        <div class="row"><button class="big" id="pRes">Resume</button><button class="ghost" id="pRe">Restart</button><button class="ghost" id="pQuit">End this run</button></div>
       </div>
     </section>
 
@@ -158,7 +232,7 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div class="panel">
         <h2 id="eT"></h2>
         <p class="lead" id="eS"></p>
-        <div class="scroll"><table><thead><tr><th>Hero</th><th class="n">Slain</th><th class="n">Damage</th><th>Weapons</th></tr></thead><tbody id="eB"></tbody></table></div>
+        <div class="scroll"><table><thead><tr><th>Hero</th><th class="n">Slain</th><th class="n">Damage</th><th>Build</th></tr></thead><tbody id="eB"></tbody></table></div>
         <div class="row"><button class="big" id="eA">Play again</button><button class="ghost" id="eC">Change heroes</button></div>
         <p class="hint" id="eHint">Space or Enter plays again.</p>
       </div>

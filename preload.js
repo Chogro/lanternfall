@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld('lfDesktop', {
     ipcRenderer.invoke('lf-update-state').then((state) => { if (state) cb(state); });
   },
   restart: () => ipcRenderer.send('lf-restart'),
+  toggleFullScreen: () => ipcRenderer.send('lf-fullscreen'),
+  quit: () => ipcRenderer.send('lf-quit'),
 });

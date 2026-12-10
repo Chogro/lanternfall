@@ -8,6 +8,8 @@ const root = path.join(__dirname, '..');
 const game = path.join(root, '..', 'Lanternfall');
 const web = path.join(root, 'web');
 fs.mkdirSync(web, { recursive: true });
+// game.js is built from ../Lanternfall/src
+require('child_process').execFileSync(process.execPath, [path.join(game, 'build.js')], { stdio: 'inherit' });
 
 let html = fs.readFileSync(path.join(game, 'index.html'), 'utf8');
 const tag = '<script src="game.js"></script>';

@@ -1,8 +1,8 @@
 {
   "name": "lanternfall",
   "productName": "Lanternfall",
-  "version": "1.0.0",
-  "description": "A co-op survivors-style game for one or two players.",
+  "version": "1.1.0",
+  "description": "An endless co-op survivors-style game for one to four players.",
   "author": "Chogro",
   "homepage": "https://github.com/Chogro/lanternfall",
   "main": "main.js",

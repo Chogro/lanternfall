@@ -6,10 +6,35 @@ const fs = require('fs');
 let win = null;
 let updateState = null; // last update event, so a page that loads late still hears it
 
+// One copy at a time: opening the game again brings the open window forward.
+if (!process.env.LF_MULTI && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+
+// The window comes back where and how big it was.
+const boundsFile = () => path.join(app.getPath('userData'), 'window.json');
+function loadBounds() {
+  try {
+    const b = JSON.parse(fs.readFileSync(boundsFile(), 'utf8'));
+    if (b && b.width >= 720 && b.height >= 540) return b;
+  } catch (e) {}
+  return null;
+}
+function saveBounds() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const b = { ...win.getNormalBounds(), max: win.isMaximized(), full: win.isFullScreen() };
+    fs.writeFileSync(boundsFile(), JSON.stringify(b));
+  } catch (e) {}
+}
+
 function createWindow() {
+  const b = loadBounds();
   win = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    width: b ? b.width : 1280,
+    height: b ? b.height : 820,
+    ...(b && Number.isFinite(b.x) ? { x: b.x, y: b.y } : {}),
     minWidth: 720,
     minHeight: 540,
     backgroundColor: '#0b1c17',
@@ -21,8 +46,13 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // the host's game keeps running at full speed while its window is behind another one
+      backgroundThrottling: false,
     },
   });
+  if (b && b.max) win.maximize();
+  if (b && b.full) win.setFullScreen(true);
+  win.on('close', saveBounds);
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'web', 'index.html'));
 
@@ -79,6 +109,8 @@ function setupUpdates() {
 
 ipcMain.handle('lf-update-state', () => updateState);
 ipcMain.handle('lf-version', () => app.getVersion());
+ipcMain.on('lf-fullscreen', () => { if (win && !win.isDestroyed()) win.setFullScreen(!win.isFullScreen()); });
+ipcMain.on('lf-quit', () => app.quit());
 
 app.whenReady().then(() => {
   createWindow();
