@@ -20,7 +20,7 @@ const mk = (i) => {
 };
 const js = (w, code) => w.webContents.executeJavaScript(code);
 const text = (w, sel) => js(w, `(document.querySelector(${JSON.stringify(sel)})||{}).textContent||''`);
-const view = (w) => js(w, `(()=>{const S=__lf.S;return {mode:S.mode,online:S.online,wave:S.wave,t:Math.round(S.t),kills:S.kills,foes:S.foes.length,heroes:S.players.map(p=>p.cls+(p.lost?'(AI)':'')).join(' ')}})()`);
+const view = (w) => js(w, `(()=>{const S=__lf.S;return {mode:S.mode,online:S.online,wave:S.wave,t:Math.round(S.t),kills:S.kills,foes:S.foes.length,heroes:S.players.map(p=>p.cls+(p.lost?'(AI)':'')).join(' '),me:(()=>{const N=__lf.NET,m=S.players.find(p=>p.slot===(N&&N.role==='guest'?N.slot:0));return m?[Math.round(m.x),Math.round(m.y)]:null})(),cam:(()=>{const c=Object.values(S.cams||{})[0];return c?[Math.round(c.x),Math.round(c.y)]:null})(),pres:__lf.NET&&__lf.NET.role==='host'?JSON.stringify(__lf.NET.pres).length:undefined,areas:__lf.NET&&__lf.NET.role==='host'&&__lf.NET.pres.s&&__lf.NET.pres.s.r?__lf.NET.pres.s.r.length:undefined}})()`);
 
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
@@ -58,9 +58,9 @@ app.whenReady().then(async () => {
       await wait(2500);
       // the friends walk about for a few seconds
       for (let i = 1; i < 4; i++) await js(W[i], `dispatchEvent(new KeyboardEvent('keydown',{code:'${['KeyD', 'KeyA', 'KeyW', 'KeyS'][i]}',bubbles:true}))`);
-      await wait(1500);
+      await wait(5000);
       for (let i = 1; i < 4; i++) await js(W[i], `dispatchEvent(new KeyboardEvent('keyup',{code:'${['KeyD', 'KeyA', 'KeyW', 'KeyS'][i]}',bubbles:true}))`);
-      await wait(8000);
+      await wait(5000);
       log.push(['views after 10 seconds of play', ...(await Promise.all(W.map(view)))]);
       fs.writeFileSync(path.join(out, 'host.png'), (await W[0].webContents.capturePage()).toPNG());
       fs.writeFileSync(path.join(out, 'friend.png'), (await W[2].webContents.capturePage()).toPNG());

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lanternfall</title>
-<meta name="claude:search" content="Lanternfall is an endless co-op survivors-style action game for one to four players on one keyboard, gamepads, touch, or online. Ten lantern-carrying hero classes auto-fire weapons at ever harder waves of shadow creatures, level up without limit, choose upgrades of rising rarity, evolve weapons, unlock synergies, wear gear and sets, hatch relics, and visit a shop every five waves. Gold buys permanent armory upgrades and a talent tree grows with each run. AI helpers can fill empty places.">
+<meta name="claude:search" content="Lanternfall is an endless co-op survivors-style action game for one to four players on one keyboard, gamepads, touch, or online. Ten lantern-carrying hero classes auto-fire weapons at ever harder waves of shadow creatures, level up without limit, choose upgrades of rising rarity, evolve weapons, unlock synergies, wear gear and sets, hatch relics, and visit a shop every five waves. Gold buys endless armory upgrades, a talent tree grows every fifty waves, and each hero levels up a large passive tree of ailments like burning, poison and bleeding. Players on one computer get split screens and can roam apart, online friends each follow their own hero, and original heavy music drives the fight. AI helpers can fill empty places.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Grenze:wght@600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
@@ -152,6 +152,40 @@ table{width:100%;border-collapse:collapse;font-size:15px;margin-top:8px}
 th,td{padding:8px 6px;border-bottom:1px solid #1d3d33;text-align:left;vertical-align:top}
 th{color:var(--mute);font-weight:700;font-size:13px}
 th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hl{margin:4px 0 0;font-size:13px;color:#9dffe0}
+.lvauto{margin:0 0 10px}
+.secret{margin-top:14px;max-width:420px}
+.secret .item{background:linear-gradient(160deg,#1a1326,var(--card));border-style:dashed}
+.warn{color:#ff9db0;font-weight:700;margin:0 0 6px}
+.pthead .lead{margin-bottom:8px}
+.ptcls{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.ptcls .on{border-color:#ffd76a;color:#ffd76a}
+.ptwrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:12px;align-items:start}
+svg.ptree{width:100%;height:min(62vh,640px);display:block;border:1px solid var(--line);border-radius:14px;background:radial-gradient(circle at 50% 50%,#13302a,#07120f 70%);touch-action:none;cursor:grab;user-select:none}
+svg.ptree:active{cursor:grabbing}
+.ptree .ed line{stroke:#2a4a40;stroke-width:4}
+.ptree .ed line.nx{stroke:#5e8f7c}
+.ptree .ed line.on{stroke:#7dffb0;stroke-width:6}
+.ptree .pn{cursor:pointer}
+.ptree .pn circle{fill:#11251f;stroke:#46695d;stroke-width:3}
+.ptree .pn text{fill:#c9d6cc;font:700 18px Nunito,system-ui,sans-serif;text-anchor:middle;paint-order:stroke;stroke:#07120f;stroke-width:4px;pointer-events:none}
+.ptree .pn.k-n circle{stroke-width:4}
+.ptree .pn.k-k circle{stroke:#b48ae0;stroke-width:5}
+.ptree .pn.k-k .in{fill:none;stroke-width:2}
+.ptree .pn.k-c circle,.ptree .pn.k-r circle{stroke:#a88c3c}
+.ptree .pn.k-r circle{fill:#1d1a10}
+.ptree .pn.nx circle{stroke:#d8f5e6;fill:#183a30}
+.ptree .pn.nx0 circle{stroke:#8fb3a4}
+.ptree .pn.on circle{fill:#2f7a58;stroke:#7dffb0}
+.ptree .pn.on.k-k circle{fill:#4b2f78;stroke:#e2c8ff}
+.ptree .pn.on.k-c circle,.ptree .pn.on.k-n circle{stroke:#ffd76a}
+.ptree .pn.me circle{fill:#3a3214;stroke:#ffd76a;stroke-width:5}
+.ptree .pn.lock{opacity:.35}
+.ptree .pn:hover circle{stroke:#fff}
+.ptside{display:flex;flex-direction:column;gap:8px}
+.ptinfo{min-height:150px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);display:flex;flex-direction:column;gap:4px}
+.ptinfo p{margin:0;font-size:14px}
+@media(max-width:900px){.ptwrap{grid-template-columns:minmax(0,1fr)}svg.ptree{height:52vh}.ptinfo{min-height:0}}
 @media(max-width:1150px){.slots,.cols.n4{grid-template-columns:repeat(2,minmax(0,1fr))}.cols.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.tree{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.keys{display:none}.slots,.cols.n2,.cols.n3,.cols.n4,.tree{grid-template-columns:minmax(0,1fr)}h1{font-size:22px}.lead{font-size:14px}}
 @media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
@@ -162,7 +196,7 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <header>
     <h1>Lanternfall</h1>
     <div class="keys"><span><b class="c1">P1</b> WASD, Space</span><span><b class="c2">P2</b> Arrows, Enter</span><span>Gamepads join with A</span><span>Esc pauses, M mutes</span></div>
-    <div class="hb"><button id="bPause" disabled>Pause</button><button id="bSnd" aria-pressed="true">Sound on</button><button id="bQuit" hidden>Quit</button></div>
+    <div class="hb"><button id="bPause" disabled>Pause</button><button id="bSnd" aria-pressed="true">Sound on</button><button id="bMus" aria-pressed="true">Music on</button><button id="bQuit" hidden>Quit</button></div>
   </header>
   <main id="stage">
     <canvas id="cv" aria-label="Game field"></canvas>
@@ -172,7 +206,7 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <h2>Survive the endless night</h2>
         <p class="lead">Weapons fire on their own. Gather the light foes drop to level up, without limit. Every wave is harder, every fifth brings a boss and then the shop. Gold you earn stays yours for gear and the armory. Up to four can play, and AI helpers fill any open place.</p>
         <div class="top"><div class="bar" id="tBar"></div>
-          <div class="tm" id="tMenu"><button class="ghost sm" data-meta="armory">Armory</button><button class="ghost sm" data-meta="talents">Talent tree</button><button class="ghost sm" data-meta="mutators">Mutators</button><button class="ghost sm" data-meta="settings">Settings</button></div></div>
+          <div class="tm" id="tMenu"><button class="ghost sm" data-meta="armory">Armory</button><button class="ghost sm" data-meta="talents">Talent tree</button><button class="ghost sm" data-meta="passives">Passive tree</button><button class="ghost sm" data-meta="mutators">Mutators</button><button class="ghost sm" data-meta="settings">Settings</button></div></div>
         <div class="slots" id="slots"></div>
         <p id="tStatus"></p>
         <div class="online">
@@ -195,7 +229,7 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <section id="meta" class="ov dim" hidden>
       <div class="panel">
         <h2>Between runs</h2>
-        <div class="tabs" id="mTabs"><button class="ghost sm" data-tab="armory">Armory</button><button class="ghost sm" data-tab="talents">Talent tree</button><button class="ghost sm" data-tab="mutators">Mutators</button><button class="ghost sm" data-tab="settings">Settings</button></div>
+        <div class="tabs" id="mTabs"><button class="ghost sm" data-tab="armory">Armory</button><button class="ghost sm" data-tab="talents">Talent tree</button><button class="ghost sm" data-tab="passives">Passive tree</button><button class="ghost sm" data-tab="mutators">Mutators</button><button class="ghost sm" data-tab="settings">Settings</button></div>
         <div id="mBody"></div>
         <div class="row"><button class="big" id="mClose">Back to heroes</button></div>
       </div>
@@ -205,6 +239,7 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div class="panel">
         <h2 id="lvT">Level 2</h2>
         <p class="lead" id="lvL">Each hero takes one upgrade.</p>
+        <div class="row sm lvauto"><button class="ghost sm" id="lvAuto" aria-pressed="false">Auto-pick is off</button><span class="hint">On: level-ups choose for you and the game keeps going.</span></div>
         <div id="lvCols" class="cols"></div>
       </div>
     </section>
@@ -214,7 +249,7 @@ th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <h2 id="shT">Wave cleared</h2>
         <p class="lead" id="shL"></p>
         <div class="tabs" id="shWho"></div>
-        <div class="tabs" id="shTabs"><button class="ghost sm" data-tab="wares">Wares</button><button class="ghost sm" data-tab="gear">Gear and bag</button><button class="ghost sm" data-tab="armory">Armory</button><button class="ghost sm" data-tab="talents">Talent tree</button></div>
+        <div class="tabs" id="shTabs"><button class="ghost sm" data-tab="wares">Wares</button><button class="ghost sm" data-tab="gear">Gear and bag</button><button class="ghost sm" data-tab="armory">Armory</button><button class="ghost sm" data-tab="talents">Talent tree</button><button class="ghost sm" data-tab="passives">Passive tree</button><button class="ghost sm" data-tab="settings">Settings</button></div>
         <div id="shBody"></div>
         <div class="row" id="shReady"></div>
       </div>
