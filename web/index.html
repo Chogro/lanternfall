@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lanternfall</title>
+<meta name="claude:search" content="Lanternfall is a co-op survivors-style action game for one or two players sharing a keyboard, gamepads or a touch screen. Lantern-carrying heroes auto-fire weapons at waves of shadow creatures in a dark meadow, gather light to level up, choose upgrades, revive a fallen partner and hold out for twelve minutes until dawn. A horde survival or bullet-heaven game with a shared beam weapon between the two heroes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Grenze:wght@600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a night-time arcade game for two, playful but moody
+   IDEA a lantern-lit meadow at night; light keeps you alive and the dark is full of eyes
+   PICTURE the live playfield itself: two heroes, their pooled light and the horde pressing in
+   COLOUR deep pine night ground, cream lantern light, coral for player 1, aqua for player 2, mint for light gems
+   TYPE Grenze for names and numbers, Nunito for everything read
+   LAYOUT slim header, playfield fills the rest; menus sit low so the scene stays visible; phones stack */
+:root{color-scheme:dark;--bg:#07120f;--panel:rgba(8,22,18,.88);--edge:#2b5649;--ink:#eef3e6;--mute:#a9bfb3;--p1:#ff6b57;--p2:#4fd6ff;--mint:#7dffb0}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+header{display:flex;align-items:center;gap:16px;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));background:#0b1c17;border-bottom:1px solid #18362d;flex-wrap:wrap}
+h1{font:700 26px/1 Grenze,Georgia,serif;margin:0}
+.keys{display:flex;gap:16px;flex-wrap:wrap;color:var(--mute);font-size:14px;margin-right:auto}
+.keys b{font-weight:800}
+.c1{color:var(--p1)}
+.c2{color:var(--p2)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.hb{display:flex;gap:8px;margin-left:auto}
+.hb button{min-height:40px;padding:6px 14px;border-radius:10px;border:1px solid var(--edge);background:#102822;font-weight:700;font-size:14px}
+.hb button:disabled{opacity:.45;cursor:default}
+#stage{position:relative;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.ov{position:absolute;inset:0;display:grid;place-items:center;padding:16px;overflow:auto}
+.ov[hidden]{display:none}
+.dim{background:rgba(3,9,7,.55)}
+#title{align-items:end}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:clamp(16px,2.4vw,24px);width:min(860px,100%)}
+.panel h2{font:700 clamp(28px,4vw,40px)/1.05 Grenze,Georgia,serif;margin:0 0 6px;text-wrap:balance}
+.lead{margin:0 0 14px;color:var(--mute);max-width:68ch;font-size:15px}
+.slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.slot{border:1px solid #234a3e;border-radius:14px;padding:12px;background:rgba(255,255,255,.025);display:grid;grid-template-columns:88px minmax(0,1fr);gap:12px;align-items:start}
+.slot.empty{grid-template-columns:minmax(0,1fr);align-content:center;justify-items:start;min-height:170px}
+.slot.p1{--pc:var(--p1)}
+.slot.p2{--pc:var(--p2)}
+.slot.ready{border-color:var(--pc);background:color-mix(in srgb,var(--pc) 8%,transparent)}
+.por{width:88px;height:88px;border-radius:12px;background:#0c211b}
+.who{display:flex;justify-content:space-between;align-items:center;color:var(--pc);font-weight:800;font-size:14px}
+.leave{background:none;border:0;color:var(--mute);font-size:13px;min-height:32px;padding:0 4px;text-decoration:underline}
+.pick{display:flex;align-items:center;gap:6px;margin:2px 0}
+.pick b{font:700 24px/1.1 Grenze,Georgia,serif;flex:1;text-align:center;white-space:nowrap}
+.arw{width:40px;height:40px;flex:none;border-radius:10px;border:1px solid var(--edge);background:#102822;font-size:22px;line-height:1}
+.bl{margin:4px 0 8px;font-size:14px;color:var(--mute)}
+.st{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 10px;font-size:13px}
+.st dt{color:var(--mute)}
+.st dd{margin:0;font-weight:800}
+.join,.rdy,.big{min-height:44px;padding:8px 20px;border-radius:12px;border:2px solid var(--pc,var(--mint));background:var(--pc,var(--mint));color:#06120e;font-weight:800;font-size:16px}
+.rdy[aria-pressed=false]{background:transparent;color:var(--pc)}
+.join{margin:8px 0 2px}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+#tStatus{margin:12px 0 0;font-weight:700}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.cols.solo{grid-template-columns:minmax(0,1fr)}
+.col{display:grid;gap:8px;align-content:start}
+.col.p1{--pc:var(--p1)}
+.col.p2{--pc:var(--p2)}
+.ch{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.ch b{color:var(--pc)}
+.ch span{font-size:13px;color:var(--mute)}
+.opt{display:grid;gap:2px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid #234a3e;background:#0d241e;min-height:44px}
+.opt:hover{border-color:var(--pc)}
+.opt.sel{border:2px solid var(--pc);background:#123129;padding:11px 13px}
+.on{font-weight:800;font-size:17px}
+.tg{font-size:13px;color:var(--pc);font-weight:700}
+.ds{font-size:14px;color:var(--mute)}
+.col.done .opt{opacity:.4;pointer-events:none}
+.opt.tal{background:#1b2416;border-color:#4d4a26}
+.opt.tal.sel{background:#232e1a}
+.opt.tal .tg{color:#ffd27a}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.ghost{min-height:44px;padding:8px 18px;border-radius:12px;border:1px solid var(--edge);background:#102822;font-weight:700}
+.narrow{width:min(520px,100%)}
+.online{margin-top:14px;padding-top:14px;border-top:1px solid #1d3d33}
+.orow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.orow[hidden]{display:none}
+.orow b{font-weight:800;margin-right:auto}
+.ojoin{display:flex;gap:8px;align-items:center}
+.ojoin label{font-size:14px;color:var(--mute)}
+.ojoin input{width:6.2em;min-height:44px;font:800 16px/1 Nunito,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;padding:8px 10px;border-radius:10px;border:1px solid var(--edge);background:#0c211b;color:var(--ink)}
+.ojoin input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.ghost:disabled,.ojoin input:disabled{opacity:.45;cursor:default}
+.olist{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.olist:empty{display:none}
+.rs{margin:0;font-weight:800;color:var(--pc)}
+.col.theirs .opt{pointer-events:none;opacity:.5}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px;margin-top:8px}
+th,td{padding:8px 6px;border-bottom:1px solid #1d3d33;text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:700;font-size:13px}
+th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:760px){.keys{display:none}.slots,.cols{grid-template-columns:minmax(0,1fr)}h1{font-size:22px}.slot.empty{min-height:0;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:12px}.slot.empty .who{grid-column:1/-1}.slot.empty .join{margin:0}.slot.empty .hint{margin:0}.lead{font-size:14px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.panel h2{font-size:28px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Lanternfall</h1>
+    <div class="keys"><span><b class="c1">P1</b> WASD, Space</span><span><b class="c2">P2</b> Arrows, Enter</span><span>Esc pauses, M mutes</span></div>
+    <div class="hb"><button id="bPause" disabled>Pause</button><button id="bSnd" aria-pressed="true">Sound on</button></div>
+  </header>
+  <main id="stage">
+    <canvas id="cv" aria-label="Game field"></canvas>
+
+    <section id="title" class="ov">
+      <div class="panel">
+        <h2>Survive the night, together</h2>
+        <p class="lead">Weapons fire on their own. Move, gather the light that foes drop, and take an upgrade at every level. If a hero falls, stand beside them to bring them back. Dawn comes at 12:00.</p>
+        <div class="slots" id="slots"></div>
+        <p id="tStatus"></p>
+        <div class="online">
+          <div class="orow" id="oIdle">
+            <b>Play online</b>
+            <button class="ghost" id="oHost" disabled>Host a game</button>
+            <form class="ojoin" id="oJoin"><label for="oCode">Code</label><input id="oCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" disabled><button class="ghost" id="oJoinB" disabled>Join</button></form>
+          </div>
+          <div class="orow" id="oLive" hidden><b id="oCodeT"></b><button class="ghost" id="oLeave">Leave online game</button></div>
+          <p class="hint" id="oMsg">Checking for online play.</p>
+          <div class="olist" id="oList"></div>
+        </div>
+        <div class="online" id="appBox" hidden>
+          <div class="orow"><b>Desktop app</b><button class="ghost" id="bApp">Install as app</button></div>
+          <p class="hint" id="appMsg"></p>
+        </div>
+        <p class="hint">Gamepads work in most browsers. On a touch screen, drag on your half of the field to move.</p>
+      </div>
+    </section>
+
+    <section id="lvl" class="ov dim" hidden>
+      <div class="panel">
+        <h2 id="lvT">Level 2</h2>
+        <p class="lead">Each hero takes one upgrade.</p>
+        <div id="lvCols" class="cols"></div>
+      </div>
+    </section>
+
+    <section id="pause" class="ov dim" hidden>
+      <div class="panel narrow">
+        <h2 id="pT">Paused</h2>
+        <p class="lead" id="pL">Press Esc or P to carry on.</p>
+        <div class="row"><button class="big" id="pRes">Resume</button><button class="ghost" id="pRe">Restart</button><button class="ghost" id="pQuit">Change heroes</button></div>
+      </div>
+    </section>
+
+    <section id="end" class="ov dim" hidden>
+      <div class="panel">
+        <h2 id="eT"></h2>
+        <p class="lead" id="eS"></p>
+        <div class="scroll"><table><thead><tr><th>Hero</th><th class="n">Slain</th><th class="n">Damage</th><th>Weapons</th></tr></thead><tbody id="eB"></tbody></table></div>
+        <div class="row"><button class="big" id="eA">Play again</button><button class="ghost" id="eC">Change heroes</button></div>
+        <p class="hint" id="eHint">Space or Enter plays again.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="peerjs.min.js"></script>
+<script src="netpeer.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
