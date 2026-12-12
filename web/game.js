@@ -260,8 +260,8 @@ const ARM={
 const AIDS=Object.keys(ARM);
 const armCost=(id,r)=>Math.round(ARM[id].cost*2.2*Math.pow(1.42,r));
 
-/* ---------- talent tree: a point for every 25 levels gained, counted over every run ---------- */
-const TP_LV=25;
+/* ---------- talent tree: a point for every 25 waves survived, counted over every run ---------- */
+const TP_WAVES=25;
 const TREE={
   might:{name:'Might',nodes:[
     {id:'m1',name:'Sharpened',max:5,txt:r=>`+${r*3}% damage`},{id:'m2',name:'Keen eye',max:5,txt:r=>`+${r*2}% critical chance`},
@@ -697,14 +697,16 @@ function drawIcon(){
    They are kept in this browser or app, and on claude.ai also in the page's private per-person storage. */
 const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',B64I={};for(let i=0;i<64;i++)B64I[B64[i]]=i;
 const PKEY='lanternfall-profile';
-const PF0=()=>({v:3,t:0,gold:150,arm:{},tp:0,tree:{},best:0,runs:0,wv:0,lvc:0,mut:[],hx:CLASSES.map(()=>0),pt:{},bell:0,set:{shake:1,nums:1,auto:0,split:1,mus:60}});
+const PF0=()=>({v:3,t:0,gold:150,arm:{},tp:0,tree:{},best:0,runs:0,wv:0,mut:[],hx:CLASSES.map(()=>0),pt:{},bell:0,set:{shake:1,nums:1,auto:0,split:1,mus:60}});
 let PF=PF0(),pfRef=null,pfBusy=false,pfAgain=false,pfTimer=0,pfNote='';
 function pfClean(o){
   const p=PF0();if(!o||typeof o!=='object')return p;
   p.t=Number(o.t)||0;p.gold=Math.max(0,Math.floor(Number(o.gold)||0));p.tp=clamp(Math.floor(Number(o.tp)||0),0,999);
   p.best=clamp(Math.floor(Number(o.best)||0),0,9999);p.runs=clamp(Math.floor(Number(o.runs)||0),0,1e6);
   if(o.arm&&typeof o.arm==='object')for(const id of AIDS)p.arm[id]=clamp(Math.floor(Number(o.arm[id])||0),0,9999);
-  p.wv=clamp(Math.floor(Number(o.wv)||0),0,1e7);p.lvc=clamp(Math.floor(Number(o.lvc)||0),0,1e8);p.bell=o.bell?1:0;
+  p.wv=clamp(Math.floor(Number(o.wv)||0),0,1e7);p.bell=o.bell?1:0;
+  /* a talent point for every 25 waves ever survived here: saves from when it took 50 get the points they are now owed */
+  p.tp=clamp(Math.max(p.tp,Math.floor(p.wv/TP_WAVES)),0,999);
   /* before version 3, hero experience was every bit of light gathered; it now comes from waves cleared.
      The square root of the old total comes out close to what the same runs earn now. */
   const old=(Number(o.v)||1)<3;
@@ -1004,11 +1006,9 @@ function endWave(){
   }else{for(const g of S.gems)g.m=1;startWave(S.wave+1)}
 }
 
-/* a wave cleared: hero experience for the passive tree, and the best wave, on this computer */
-function waveDone(w){PF.wv++;PF.best=Math.max(PF.best,S.cleared);heroXp(hxWave(w));pfSave()}
-/* the team gained a level; every 25, over all runs, is a talent point on this computer */
-function levelUp(){S.xp-=S.next;S.lv++;S.next=xpNeed(S.lv);S.pend++;lvDone()}
-function lvDone(){if(S.demo)return;PF.lvc++;if(PF.lvc%TP_LV===0){PF.tp++;S.tpRun++;toast('+1 talent point for the talent tree','#ffd76a')}pfSave()}
+/* a wave cleared, on this computer: every 25 (over all runs) is a talent point, and the hero played gains experience for the passive tree */
+function waveDone(w){PF.wv++;if(PF.wv%TP_WAVES===0){PF.tp++;S.tpRun++;toast('+1 talent point for the talent tree','#ffd76a')}PF.best=Math.max(PF.best,S.cleared);heroXp(hxWave(w));pfSave()}
+function levelUp(){S.xp-=S.next;S.lv++;S.next=xpNeed(S.lv);S.pend++}
 /* heroes played on this computer level up for the passive tree */
 function heroXp(v){
   if(S.demo||!(v>0))return;
@@ -1947,7 +1947,7 @@ function metaHTML(tab){
   }
   if(tab==='talents'){
     const left=PF.tp-treeSpent();
-    return `<p class="lead">You earn a talent point for every ${TP_LV} levels gained, counted over all your runs on this computer: <b>${PF.lvc%TP_LV} of ${TP_LV}</b> toward the next. Points left: <b>${left}</b> of ${PF.tp}. Each talent needs a rank in the one above it.</p>
+    return `<p class="lead">You earn a talent point for every ${TP_WAVES} waves survived, counted over all your runs on this computer: <b>${PF.wv%TP_WAVES} of ${TP_WAVES}</b> toward the next. Points left: <b>${left}</b> of ${PF.tp}. Each talent needs a rank in the one above it.</p>
       <div class="tree">${TBR.map(b=>`<div class="br"><h3>${TREE[b].name}</h3>${TREE[b].nodes.map(n=>{const r=PF.tree[n.id]||0,par=TNODE[n.id].parent,open=!par||(PF.tree[par]||0)>0,can=open&&r<n.max&&left>0;
         return `<button class="node${r?' has':''}${open?'':' lock'}" data-a="tree" data-id="${n.id}" ${can?'':'aria-disabled="true"'}><b>${n.name}</b><span class="rk">${r} / ${n.max}</span><span class="ds">${n.txt(Math.max(1,r))}</span></button>`}).join('')}</div>`).join('')}</div>
       <div class="row"><button class="ghost" data-a="treereset" ${treeSpent()?'':'disabled'}>Take back all points</button></div>`;
@@ -3026,13 +3026,12 @@ function applySnap(s){
   const N=NET,now=performance.now(),prev=S.mode,bit=1<<clamp(N.slot|0,0,3);
   const A=(Array.isArray(s.r)?s.r:[]).find(a=>Array.isArray(a)&&(Number(a[2])&bit))||[],cx=Number(A[0])||0,cy=Number(A[1])||0,str=i=>typeof A[i]==='string'?A[i]:'';
   const isNew=s.rd!==N.rd;N.rd=s.rd;
-  if(isNew){S.players=[];S.foes=[];S.minions=[];S.fx=[];S.texts=[];S.parts=[];S.cams={};S.t=0;S.xp=0;S.lv=1;N.picked=-1;N.lastGold=null;N.lastCl=null;N.lastLv=null;PF.runs++;pfSave()}
+  if(isNew){S.players=[];S.foes=[];S.minions=[];S.fx=[];S.texts=[];S.parts=[];S.cams={};S.t=0;S.xp=0;S.lv=1;N.picked=-1;N.lastGold=null;N.lastCl=null;PF.runs++;pfSave()}
   S.mode=['play','level','pause','over','shop'].includes(s.m)?s.m:'play';
   const ht=(Number(s.t)||0)/10;if(Math.abs(S.t-ht)>0.4)S.t=ht;
   const x=Array.isArray(s.x)?s.x.map(v=>Number(v)||0):[0,1,1,0,1,0];
   if(!isNew&&(x[0]>S.xp||x[2]>S.lv))sfx('gem');
   S.xp=x[0];S.next=Math.max(1,x[1]);S.lv=x[2];S.kills=x[3];S.lvT=x[4];S.pend=x[5];
-  if(N.lastLv==null)N.lastLv=S.lv;else if(S.lv>N.lastLv){for(let i=N.lastLv;i<S.lv&&i<N.lastLv+20;i++)lvDone();N.lastLv=S.lv}
   const w=Array.isArray(s.w)?s.w.map(v=>Number(v)||0):[1,0,0,1];S.wave=w[0];S.wt=w[1]/10;S.cleared=w[2];S.waveOn=w[3]===1;
   const gd=Number(s.gd)||0;if(N.lastGold===null)N.lastGold=gd;else if(gd>N.lastGold){PF.gold+=gd-N.lastGold;N.lastGold=gd;pfSave();sfx('coin')}S.gold=gd;
   if(N.lastCl===null)N.lastCl=S.cleared;else if(S.cleared>N.lastCl){for(let i=N.lastCl;i<S.cleared&&i<N.lastCl+5;i++)waveDone(i+1);N.lastCl=S.cleared}
