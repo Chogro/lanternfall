@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lanternfall</title>
-<meta name="claude:search" content="Lanternfall is an endless co-op survivors-style action game for one to four players on one keyboard, gamepads, touch, or online. Ten lantern-carrying hero classes auto-fire weapons at ever harder waves of shadow creatures, level up without limit, choose upgrades of rising rarity, evolve weapons, unlock synergies, wear gear and sets, hatch relics, and visit a shop every five waves. Gold buys endless armory upgrades, a talent tree grows every fifty waves, and each hero levels up a large passive tree of ailments like burning, poison and bleeding. Players on one computer get split screens and can roam apart, online friends each follow their own hero, and original heavy music drives the fight. AI helpers can fill empty places.">
+<meta name="claude:search" content="Lanternfall is an endless co-op survivors-style action game for one to four players on one keyboard, gamepads, touch, or online. Ten lantern-carrying hero classes auto-fire weapons at ever harder waves of shadow creatures, level up without limit, choose upgrades of rising rarity, evolve weapons, unlock synergies, wear gear and sets, hatch relics, and visit a shop every five waves. Gold buys endless armory upgrades, a talent tree grows every twenty-five levels, a dread meter toughens foes when heroes grow too strong, and each hero levels up a large passive tree of ailments like burning, poison and bleeding. Players on one computer get split screens and can roam apart, online friends each follow their own hero, and original heavy music drives the fight. AI helpers can fill empty places.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Grenze:wght@600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
@@ -81,6 +81,10 @@ button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .ghost{min-height:44px;padding:8px 18px;border-radius:12px;border:1px solid var(--edge);background:#102822;font-weight:700}
 .ghost[aria-pressed=true]{border-color:var(--mint);background:#173a30}
 .ghost:disabled{opacity:.45;cursor:default}
+.danger{min-height:44px;padding:8px 18px;border-radius:12px;border:1px solid #ff8095;background:#5a1622;color:#ffe3e8;font-weight:800}
+.danger:hover{background:#74202e}
+.ghost.rst{border-color:#6e3a44;color:#ffb3c0}
+ul.lose{margin:4px 0 12px;padding-left:22px;line-height:1.6;color:#e7dccb}
 .narrow{width:min(520px,100%)}
 .online{margin-top:14px;padding-top:14px;border-top:1px solid #1d3d33}
 .orow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -206,7 +210,7 @@ svg.ptree:active{cursor:grabbing}
         <h2>Survive the endless night</h2>
         <p class="lead">Weapons fire on their own. Gather the light foes drop to level up, without limit. Every wave is harder, every fifth brings a boss and then the shop. Gold you earn stays yours for gear and the armory. Up to four can play, and AI helpers fill any open place.</p>
         <div class="top"><div class="bar" id="tBar"></div>
-          <div class="tm" id="tMenu"><button class="ghost sm" data-meta="armory">Armory</button><button class="ghost sm" data-meta="talents">Talent tree</button><button class="ghost sm" data-meta="passives">Passive tree</button><button class="ghost sm" data-meta="mutators">Mutators</button><button class="ghost sm" data-meta="settings">Settings</button></div></div>
+          <div class="tm" id="tMenu"><button class="ghost sm" data-meta="armory">Armory</button><button class="ghost sm" data-meta="talents">Talent tree</button><button class="ghost sm" data-meta="passives">Passive tree</button><button class="ghost sm" data-meta="mutators">Mutators</button><button class="ghost sm" data-meta="settings">Settings</button><button class="ghost sm rst" data-meta="reset">Reset account</button></div></div>
         <div class="slots" id="slots"></div>
         <p id="tStatus"></p>
         <div class="online">

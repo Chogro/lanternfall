@@ -27,7 +27,7 @@ const ELS=[EF,EC,ES,EP],ELN={1:'Fire',2:'Cold',4:'Lightning',8:'Poison'},ELC={1:
 const elName=m=>ELS.filter(b=>m&b).map(b=>ELN[b]).join(' and ')||'Physical';
 const RAR=[{n:'Common',c:'#d5dccf',m:1},{n:'Rare',c:'#5fb4ff',m:1.5},{n:'Epic',c:'#c07bff',m:2.2},{n:'Legendary',c:'#ffb347',m:3.2}];
 const RW=[62,26,10,2.5];
-function rollRar(r,luck,min){const w=RW.map((v,i)=>i<(min||0)?0:v*Math.pow(1+luck,i));let s=w.reduce((a,b)=>a+b,0),v=r()*s;for(let i=0;i<4;i++){if((v-=w[i])<0)return i}return 3}
+function rollRar(r,luck,min){luck=Math.min(LUCK_CAP,luck||0);const w=RW.map((v,i)=>i<(min||0)?0:v*Math.pow(1+luck,i));let s=w.reduce((a,b)=>a+b,0),v=r()*s;for(let i=0;i<4;i++){if((v-=w[i])<0)return i}return 3}
 const SPECIAL={u:{n:'Unique',c:'#ffe066'},x:{n:'Cursed',c:'#ff5d7a'},e:{n:'Evolution',c:'#7dffd8'},s:{n:'Synergy',c:'#7dffd8'}};
 
 /* ---------- classes ---------- */
@@ -81,9 +81,9 @@ const PAS={
   mend:{name:'Mend',per:0.5,txt:v=>`Heal ${v.toFixed(1)} health every second.`},
   tough:{name:'Bark skin',per:0.05,txt:v=>`Take ${pct(v)} less damage.`},
   focus:{name:'Focus',per:0.05,txt:v=>`+${pct(v)} chance to strike critically.`},
-  luck:{name:'Luck',per:0.12,txt:v=>`+${pct(v)} luck. Better upgrades and items.`},
+  luck:{name:'Luck',per:0.12,txt:v=>`+${pct(v)} luck. Better upgrades and items (luck counts up to +${pct(LUCK_CAP)}).`},
   wisdom:{name:'Wisdom',per:0.1,txt:v=>`+${pct(v)} experience.`},
-  greed:{name:'Greed',per:0.15,txt:v=>`+${pct(v)} gold.`},
+  greed:{name:'Greed',per:0.15,txt:v=>`+${pct(v)} gold (all gold bonuses together stop at +${pct(GOLD_CAP-1)}).`},
   abundance:{name:'Abundance',per:1,max:3,txt:v=>`+${Math.round(v)} projectile${v>=2?'s':''}, sparks, flasks and glaives.`},
   kinship:{name:'Kinship',per:0.15,txt:v=>`Your summons and turrets deal ${pct(v)} more damage and have ${pct(v)} more health.`},
   kindle:{name:'Kindle',per:0.08,txt:v=>`${pct(v)} chance on hit to set foes burning.`},
@@ -130,10 +130,11 @@ const TAL={
   scrapshield:{cls:9,name:'Scrap shield',max:3,desc:l=>`A shield that soaks ${l*20} damage, rebuilt every 8 seconds.`}};
 const TKEYS=Object.keys(TAL);
 
-/* ---------- unique upgrades: overpowered, very rare, once each ---------- */
+/* ---------- unique upgrades: overpowered, very rare, once each, and at most UQ_MAX in one run ---------- */
+const UQ_MAX=3;
 const UNQ={
   lodestone:{name:'Lodestone heart',rare:0.25,desc:'Every light and coin on the field flies to you the moment it drops, wherever it is.'},
-  twinsoul:{name:'Twinned soul',desc:'Every weapon fires a second time right after the first.'},
+  twinsoul:{name:'Twinned soul',desc:'Every weapon fires a second time right after the first, at half damage.'},
   phoenix:{name:'Phoenix feather',desc:'When you fall, rise again at full health in a burst of fire. Once each wave.'},
   chrono:{name:'Chronoshard',desc:'Foes move 30% slower and your weapons recharge 25% faster.'},
   sunheart:{name:'Overflowing lantern',desc:'Your light reaches twice as far, and foes inside it take 40% more damage.'},
@@ -259,8 +260,8 @@ const ARM={
 const AIDS=Object.keys(ARM);
 const armCost=(id,r)=>Math.round(ARM[id].cost*2.2*Math.pow(1.42,r));
 
-/* ---------- talent tree: a point for every 50 waves survived, counted over every run ---------- */
-const TP_WAVES=50;
+/* ---------- talent tree: a point for every 25 levels gained, counted over every run ---------- */
+const TP_LV=25;
 const TREE={
   might:{name:'Might',nodes:[
     {id:'m1',name:'Sharpened',max:5,txt:r=>`+${r*3}% damage`},{id:'m2',name:'Keen eye',max:5,txt:r=>`+${r*2}% critical chance`},
@@ -283,20 +284,28 @@ for(const b of TBR)TREE[b].nodes.forEach((n,i)=>{TNODE[n.id]={...n,br:b,i,parent
 
 /* ---------- waves ---------- */
 const WAVE_T=45,SHOP_EVERY=5,GOLD_M=0.85;
+/* limits that keep a run from running away: luck's pull on rarity, the most all gold bonuses add up to, and how much less each repeat of a boon gives */
+const LUCK_CAP=1,GOLD_CAP=2.5,FILL_DECAY=0.9;
 /* how many foes come: more every wave, more again with more heroes and with each Beckoning bell */
 const foeRateW=w=>1.2+0.36*w+0.02*w*w;
 const foeCapW=w=>Math.min(720,150+18*w+0.25*w*w);
 /* the secret relic: sold in every shop, without end. Each one brings more foes. */
-const BELL={name:'Beckoning bell',rate:0.2,cap:0.15,desc:'It rings out into the dark. Each bell hung makes 20% more foes come for the rest of the run, and lets 15% more crowd in at once. Stacks without end.'};
+const BELL={name:'Beckoning bell',rate:0.2,cap:0.15,hp:0.1,dmg:0.1,desc:'It rings out into the dark. Each bell hung for the rest of the run: 20% more foes come, 15% more crowd in at once, and every foe has 10% more health and hits 10% harder. Stacks without end.'};
 const bellCost=(n,w)=>Math.round((40+6*Math.max(1,w))*Math.pow(1.3,n));
-const hpMul=w=>(1+0.25*(w-1)+0.03*(w-1)*(w-1))*Math.pow(1.045,Math.max(0,w-20));
+const hpMul=w=>(1+0.25*(w-1)+0.03*(w-1)*(w-1))*Math.pow(1.06,Math.max(0,w-15));
 const dmgMul=w=>(1+0.08*(w-1)+0.004*(w-1)*(w-1))*Math.pow(1.03,Math.max(0,w-20));
+/* dread: when heroes cut foes down faster than they should, the dark answers with tougher foes.
+   It starts after the first boss, rises while a typical foe dies in under ttk seconds of its first hit, and falls when foes last longer or a hero falls. */
+const DREAD={wave:6,ttk:0.8,rise:0.025,fall:0.05,max:30,down:0.8,rate:0.1};
+const dreadHp=d=>1+d,dreadDmg=d=>1+0.3*d;
+/* hero levels for the passive tree: experience comes from waves cleared, more for deeper waves */
+const hxWave=w=>Math.max(1,w|0);
 
 /* ===== 01-passive.js ===== */
 /* ---------- passive tree: one web shared by every hero ----------
    Each hero starts at its own point on the rim and spends points walking inward, toward the
    ailment clusters and the heart. Nodes beyond a hero's start belong to that hero alone.
-   Points come from hero levels, which rise with the light gathered in every run. */
+   Points come from hero levels, which rise with every wave a hero clears (deeper waves give more). */
 const PSTAT={
   dmg:['+{v}% damage',(s,v)=>{s.dmg+=v/100}],hp:['+{v}% max health',(s,v)=>{s.hpm+=v/100}],spd:['+{v}% move speed',(s,v)=>{s.spd+=v/100}],
   cdr:['Weapons recharge {v}% faster',(s,v)=>{s.cdr+=v/100}],area:['+{v}% area',(s,v)=>{s.area+=v/100}],crit:['+{v}% critical chance',(s,v)=>{s.crit+=v/100}],
@@ -399,8 +408,8 @@ function ptClean(cls,s){
 }
 const ptNext=(cls,s,i)=>ptOk(cls,i)&&!ptHas(s,i)&&PT.adj[i].some(j=>j===PT.root[cls]||ptHas(s,j));
 function ptCanDrop(cls,s,i){if(!ptHas(s,i))return false;const t=ptWith(s,i,false);return ptList(ptClean(cls,t)).length===ptList(t).length}
-/* hero levels: every bit of light a run gathers also goes to the hero who played it */
-const hxNeed=l=>Math.round(300*Math.pow(l,1.35));
+/* hero levels: every wave cleared gives the hero who played it experience equal to the wave number */
+const hxNeed=l=>50+3*l;
 function heroLv(xp){let l=1;xp=Math.max(0,xp||0);while(l<999&&xp>=hxNeed(l)){xp-=hxNeed(l);l++}return [l,xp,hxNeed(l)]}
 function nodeText(n){
   const out=n.st.map(([k,v])=>PSTAT[k][0].replace('{v}',v)+(k==='frz'&&v!==1?'s':''));
@@ -688,22 +697,29 @@ function drawIcon(){
    They are kept in this browser or app, and on claude.ai also in the page's private per-person storage. */
 const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',B64I={};for(let i=0;i<64;i++)B64I[B64[i]]=i;
 const PKEY='lanternfall-profile';
-const PF0=()=>({v:2,t:0,gold:150,arm:{},tp:0,tree:{},best:0,runs:0,wv:0,mut:[],hx:CLASSES.map(()=>0),pt:{},bell:0,set:{shake:1,nums:1,auto:0,split:1,mus:60}});
-let PF=PF0(),pfRef=null,pfBusy=false,pfAgain=false,pfTimer=0;
+const PF0=()=>({v:3,t:0,gold:150,arm:{},tp:0,tree:{},best:0,runs:0,wv:0,lvc:0,mut:[],hx:CLASSES.map(()=>0),pt:{},bell:0,set:{shake:1,nums:1,auto:0,split:1,mus:60}});
+let PF=PF0(),pfRef=null,pfBusy=false,pfAgain=false,pfTimer=0,pfNote='';
 function pfClean(o){
   const p=PF0();if(!o||typeof o!=='object')return p;
   p.t=Number(o.t)||0;p.gold=Math.max(0,Math.floor(Number(o.gold)||0));p.tp=clamp(Math.floor(Number(o.tp)||0),0,999);
   p.best=clamp(Math.floor(Number(o.best)||0),0,9999);p.runs=clamp(Math.floor(Number(o.runs)||0),0,1e6);
   if(o.arm&&typeof o.arm==='object')for(const id of AIDS)p.arm[id]=clamp(Math.floor(Number(o.arm[id])||0),0,9999);
-  p.wv=clamp(Math.floor(Number(o.wv)||0),0,1e7);p.bell=o.bell?1:0;
-  if(Array.isArray(o.hx))CLASSES.forEach((c,i)=>{p.hx[i]=Math.max(0,Math.floor(Number(o.hx[i])||0))});
-  if(o.pt&&typeof o.pt==='object')CLASSES.forEach((c,i)=>{const v=ptClean(i,o.pt[i]);if(v)p.pt[i]=v});
+  p.wv=clamp(Math.floor(Number(o.wv)||0),0,1e7);p.lvc=clamp(Math.floor(Number(o.lvc)||0),0,1e8);p.bell=o.bell?1:0;
+  /* before version 3, hero experience was every bit of light gathered; it now comes from waves cleared.
+     The square root of the old total comes out close to what the same runs earn now. */
+  const old=(Number(o.v)||1)<3;
+  if(Array.isArray(o.hx))CLASSES.forEach((c,i)=>{const v=Math.max(0,Number(o.hx[i])||0);p.hx[i]=Math.floor(old?Math.sqrt(v):v)});
+  if(o.pt&&typeof o.pt==='object')CLASSES.forEach((c,i)=>{const v=ptClean(i,o.pt[i]);if(!v)return;
+    if(ptList(v).length>heroLv(p.hx[i])[0]-1){if(old)pfNote='Passive points were recounted for the new rules, and trees with too few points were handed back to spend again.';return}
+    p.pt[i]=v});
   if(o.tree&&typeof o.tree==='object')for(const id in TNODE)p.tree[id]=clamp(Math.floor(Number(o.tree[id])||0),0,TNODE[id].max);
   if(Array.isArray(o.mut))p.mut=o.mut.filter(k=>MUT[k]).slice(0,MKEYS.length);
   if(o.set&&typeof o.set==='object')for(const k in p.set)if(k in o.set)p.set[k]=k==='mus'?clamp(Math.round(Number(o.set[k])||0),0,100):o.set[k]?1:0;
   return p;
 }
 try{const raw=localStorage.getItem(PKEY);if(raw)PF=pfClean(JSON.parse(raw))}catch(e){}
+/* start over: everything earned goes, the settings stay */
+function pfReset(){const set={...PF.set};PF=PF0();PF.set=set;PF.t=Date.now();pfNote='';if(pfTimer){clearTimeout(pfTimer);pfTimer=0}pfWrite()}
 /* call after any change: saves a moment later, one write at a time */
 function pfSave(){PF.t=Date.now();if(pfTimer)return;pfTimer=setTimeout(()=>{pfTimer=0;pfWrite()},1200)}
 addEventListener('pagehide',()=>{if(pfTimer){clearTimeout(pfTimer);pfTimer=0;pfWrite()}});
@@ -752,7 +768,7 @@ new ResizeObserver(resize).observe(cv);
 let S=null;
 const DEVS=['k0','k1','g0','g1','g2','g3'];
 let L={slots:[0,1,2,3].map(i=>({j:false,c:[0,1,4,5][i],r:false,dev:null,bot:false})),count:0,act:0};
-function fresh(){return{v:4,cams:{},bell:0,xpTot:0,gf:0,mode:'play',demo:false,t:0,players:[],foes:[],shots:[],gems:[],parts:[],texts:[],fx:[],minions:[],pools:[],later:[],mid:1,
+function fresh(){return{v:5,cams:{},bell:0,dread:0,ttkE:DREAD.ttk,dreadB:0,xpTot:0,gf:0,mode:'play',demo:false,t:0,players:[],foes:[],shots:[],gems:[],parts:[],texts:[],fx:[],minions:[],pools:[],later:[],mid:1,
   xp:0,lv:1,next:10,pend:0,choices:null,acc:0,kills:0,id:1,team:{tether:0,tcd:0},cam:{x:0,y:0},shake:0,banner:null,lob:[],online:null,pr:0,rd:Math.random()*1e9|0,
   wave:1,wt:0,cleared:0,bossN:0,shopN:0,shop:null,after:null,gold:0,mut:[],rew:1,foeHp:1,foeDmg:1,foeSpd:1,foeRate:1,healM:1,ring:false,waveOn:false,tpRun:0,det:0}}
 const tl=(p,id)=>(p&&p.tal&&p.tal[id])||0;
@@ -761,7 +777,7 @@ function indexPlayers(){PL.length=0;for(const p of S.players)PL[p.slot]=p}
 function mkP(slot,c,x,o){
   o=o||{};const C=CLASSES[c];
   const p={slot,cls:c,x,y:slot>1?40:0,fx:slot%2?-1:1,fy:0,face:slot%2?-1:1,hp:C.hp,max:C.hp,down:false,rev:0,inv:0,hurt:0,walk:0,
-    w:{[C.w]:{lv:1,cd:0.4,bon:0}},pas:{},tal:{},uq:{},cu:{},syn:{},sy:{},fb:{},gear:{},bag:[],relic:null,
+    w:{[C.w]:{lv:1,cd:0.4,bon:0}},pas:{},tal:{},uq:{},cu:{},syn:{},sy:{},fb:{},fc:{},gear:{},bag:[],relic:null,
     meta:o.meta||{a:{},t:{}},bot:!!o.bot,dev:o.dev||null,mc:{},kills:0,dmg:0,rr:0,srev:0,sreT:0,undy:0,phx:0,shield:0,shT:0,ward:0,wardT:0,
     bl:0,blT:0,hits:0,wr:0,slow:0,still:0,bonusHp:0,st:null,sets:{},ice:0,dodge:0,aur:0,ptal:{}};
   p.rr=p.meta.a.rr||0;p.srev=p.meta.a.rev||0;p.undy=p.meta.t.w5?1:0;
@@ -820,7 +836,7 @@ function recalc(p){
   if(s.noBurn)s.imb[0]=0;
   if(S&&S.mut&&S.mut.includes('glass'))s.hpm-=0.4;
   if(S&&S.mut&&S.mut.includes('nomercy')){s.heal*=0.5;s.noHeart=1}
-  s.hp=(s.hp+p.bonusHp)*Math.max(0.2,s.hpm);s.arm=Math.min(0.75,s.arm);s.mhp=Math.max(0.2,s.mhp);s.spd=Math.max(0.3,s.spd);
+  s.hp=(s.hp+p.bonusHp)*Math.max(0.2,s.hpm);s.arm=Math.min(0.75,s.arm);s.gold=Math.min(GOLD_CAP,s.gold);s.mhp=Math.max(0.2,s.mhp);s.spd=Math.max(0.3,s.spd);
   const old=p.max;p.st=s;p.max=Math.max(1,Math.round(s.hp));if(old&&p.max>old)p.hp+=p.max-old;p.hp=Math.min(p.hp,p.max);
 }
 const pSpeed=p=>CLASSES[p.cls].spd*p.st.spd*(1+0.02*tl(p,'bloodlust')*p.bl)*(p.slow>0?0.6:1);
@@ -911,12 +927,14 @@ const eliteChance=()=>Math.min(0.12,0.012+0.0015*S.wave)*(S.mut.includes('elitet
 function spawnFoe(k,x,y){
   const F=FOES[k];if(x===undefined)[x,y]=edgePoint(40);
   const n=S.players.length,w=S.wave;
-  const hm=S.demo?2.5:hpMul(w)*(1+0.35*(n-1))*S.foeHp,dm=S.demo?1:dmgMul(w)*S.foeDmg;
+  const hm=S.demo?2.5:hpMul(w)*(1+0.35*(n-1))*S.foeHp*foeTough(),dm=S.demo?1:dmgMul(w)*S.foeDmg*foeHard();
   const e={id:S.id++,k,x,y,hp:F.hp*hm,max:F.hp*hm,r:F.r,spd:F.spd*rand(0.9,1.1)*S.foeSpd,dmg:F.dmg*dm,xp:F.xp,vx:0,vy:0,fl:0,ph:Math.random()*TAU,cd:rand(1,3),
     oh:[0,0,0,0],th:[0,0,0,0],blT:0,bld:0,blo:-1,elite:false,boss:false,dead:false,bn:0,bd:0,bo:-1,pn:0,pd:0,po:-1,ch:0,cs:0,fz:0,sk:0,dt:0,tick:0.5,tr:null,dr:1,tg:null,tgT:0};
   if(!S.demo&&k!=='boss'&&k!=='mite'&&w>=2&&Math.random()<eliteChance())makeElite(e);
   S.foes.push(e);return e;
 }
+/* what dread and bells add to every foe */
+const foeTough=()=>dreadHp(S.dread)*(1+BELL.hp*S.bell),foeHard=()=>dreadDmg(S.dread)*(1+BELL.dmg*S.bell);
 function makeElite(e){
   const w=S.wave,n=Math.min(5,1+(w>=8)+(w>=18)+(w>=32)+(S.mut.includes('elitetide')?1:0));
   const pool=ETK.slice(),tr=[];for(let i=0;i<n;i++)tr.push(pool.splice(Math.random()*pool.length|0,1)[0]);
@@ -933,7 +951,7 @@ function pickType(w){
 }
 function spawnBoss(v){
   const e=spawnFoe('boss'),n=S.players.length;
-  e.boss=true;e.bv=v%BOSSES.length;e.hp=e.max=FOES.boss.hp*hpMul(S.wave)*(S.bossN?0.55:0.4)*(1+0.5*(n-1))*S.foeHp;e.dmg=FOES.boss.dmg*dmgMul(S.wave)*S.foeDmg;e.cd=4;e.c2=6;e.ds=0;e.elite=false;e.tr=null;e.r=FOES.boss.r;
+  e.boss=true;e.bv=v%BOSSES.length;e.hp=e.max=FOES.boss.hp*hpMul(S.wave)*(S.bossN?0.55:0.4)*(1+0.5*(n-1))*S.foeHp*foeTough();e.dmg=FOES.boss.dmg*dmgMul(S.wave)*S.foeDmg*foeHard();e.cd=4;e.c2=6;e.ds=0;e.elite=false;e.tr=null;e.r=FOES.boss.r;
   S.bossN++;S.banner={txt:BOSSES[e.bv].name+' rises',t:0};S.shake=12;sfx('boss');
 }
 function closeIn(){
@@ -949,11 +967,23 @@ function director(dt){
   if(!S.waveOn)return;
   const w=S.wave,n=S.players.length;
   S.wt+=dt;
-  const rate=foeRateW(w)*(1+0.4*(n-1))*S.foeRate*(1+BELL.rate*S.bell),cap=foeCap();
+  dreadTick(dt);
+  const rate=foeRateW(w)*(1+0.4*(n-1))*S.foeRate*(1+BELL.rate*S.bell)*(1+DREAD.rate*Math.min(5,S.dread)),cap=foeCap();
   if(S.wt<WAVE_T){S.acc+=rate*dt;while(S.acc>=1){S.acc-=1;if(S.foes.length<cap)spawnFoe(pickType(w))}}
   if(w>=3&&!S.ring&&S.wt>WAVE_T*0.55){S.ring=true;if(Math.random()<0.45)closeIn()}
   if(S.wt>=WAVE_T&&!S.foes.some(e=>e.boss&&!e.dead))endWave();
 }
+/* dread rises while foes fall too fast after their first hit, and eases when they last or the screen fills */
+function dreadTick(dt){
+  if(S.demo||S.wave<DREAD.wave||S.wt>=WAVE_T)return;
+  const err=clamp((DREAD.ttk-S.ttkE)/DREAD.ttk,-1,1);
+  let d=err*(err>0?DREAD.rise:DREAD.fall);
+  if(S.foes.length>foeCap()*0.6)d=Math.min(d,-DREAD.fall*0.5);
+  S.dread=clamp(S.dread+d*dt,0,DREAD.max);
+  const b=Math.floor(S.dread);if(b>S.dreadB){S.dreadB=b;S.banner={txt:b<2?'The dark takes notice. Foes grow tougher':'The dread deepens',t:0}}else if(S.dread<S.dreadB-0.5)S.dreadB=Math.floor(S.dread);
+}
+/* each foe killed tells dread how long it lasted after its first hit */
+function dreadKill(e){if(e.boss||e.elite||e.fh===undefined)return;S.ttkE+=(Math.min(4,S.t-e.fh)-S.ttkE)*0.02}
 function startWave(w){
   S.wave=w;S.wt=0;S.ring=false;S.waveOn=true;S.mode='play';S.acc=0;
   for(const p of S.players)p.phx=0;
@@ -963,20 +993,23 @@ function startWave(w){
 }
 function endWave(){
   S.cleared=S.wave;S.waveOn=false;
-  if(!S.online||S.online==='host')waveDone();
+  if(!S.online||S.online==='host')waveDone(S.wave);
   if(S.wave%SHOP_EVERY===0){
     for(const e of S.foes){if(!e.dead&&S.parts.length<380)for(let i=0;i<3;i++)S.parts.push({x:e.x,y:e.y,vx:rand(-80,80),vy:rand(-120,20),t:0,life:0.5,c:PARTC[e.k],s:3})}
     S.foes=[];S.shots=S.shots.filter(s=>s.c>=0);S.pools=S.pools.filter(q=>q.o>=0);
     for(const g of S.gems){const p=nearestPlayer(g.x,g.y)||S.players[0];collect(g,p)}S.gems=[];
-    while(S.xp>=S.next){S.xp-=S.next;S.lv++;S.next=xpNeed(S.lv);S.pend++}
+    while(S.xp>=S.next)levelUp();
     S.after='shop';
     if(S.pend>0)openLevel();else openShop();
   }else{for(const g of S.gems)g.m=1;startWave(S.wave+1)}
 }
 
-/* a wave survived counts toward a talent point (one every 50, over all runs) on this computer */
-function waveDone(){PF.wv++;if(PF.wv%TP_WAVES===0){PF.tp++;S.tpRun++;toast('+1 talent point for the talent tree','#ffd76a')}PF.best=Math.max(PF.best,S.cleared);pfSave()}
-/* light gathered also levels up the heroes played on this computer, for the passive tree */
+/* a wave cleared: hero experience for the passive tree, and the best wave, on this computer */
+function waveDone(w){PF.wv++;PF.best=Math.max(PF.best,S.cleared);heroXp(hxWave(w));pfSave()}
+/* the team gained a level; every 25, over all runs, is a talent point on this computer */
+function levelUp(){S.xp-=S.next;S.lv++;S.next=xpNeed(S.lv);S.pend++;lvDone()}
+function lvDone(){if(S.demo)return;PF.lvc++;if(PF.lvc%TP_LV===0){PF.tp++;S.tpRun++;toast('+1 talent point for the talent tree','#ffd76a')}pfSave()}
+/* heroes played on this computer level up for the passive tree */
 function heroXp(v){
   if(S.demo||!(v>0))return;
   const cl=new Set();for(const p of S.players)if(!p.bot&&(!S.online||p.slot===mySlot()))cl.add(p.cls);
@@ -992,6 +1025,7 @@ function toast(txt,c){TOASTS.push({txt,c:c||'#f6efdc',t:0});if(TOASTS.length>4)T
 /* ---------- hits, elements and combos ---------- */
 function hurt(e,d,kx,ky,kb,slot,src,el){
   if(e.dead||!(d>0))return;
+  if(e.fh===undefined)e.fh=S.t;
   const p=slot>=0?PL[slot]:null;let crit=false;
   if(p){
     let c=p.st.crit+(src==='glaive'&&p.w.glaive&&p.w.glaive.evo?0.25:0);
@@ -1052,7 +1086,7 @@ function drop(x,y,k,v){
   S.gems.push(g);
 }
 function kill(e,p,src){
-  e.dead=true;S.kills++;
+  e.dead=true;S.kills++;dreadKill(e);
   if(p){p.kills++;if(p.relic&&!p.relic.h&&++p.relic.k>=RELIC[p.relic.id].kills)hatch(p);
     if(tl(p,'bloodlust')){p.bl=Math.min(10,p.bl+1);p.blT=3}
     if(p.uq.bloodmoon)heal(p,1);
@@ -1073,16 +1107,16 @@ function kill(e,p,src){
   const gm=S.rew;
   if(e.boss){
     for(let i=0;i<24;i++)drop(e.x+rand(-60,60),e.y+rand(-50,50),'xp',(8+S.bossN*4)*gm);
-    for(let i=0;i<12;i++)drop(e.x+rand(-70,70),e.y+rand(-60,60),'gold',Math.round((3+S.wave*0.2)*gm));
+    for(let i=0;i<12;i++)drop(e.x+rand(-70,70),e.y+rand(-60,60),'gold',Math.round((3+S.wave*0.1)*gm));
     const ni=2+(S.wave>=20?1:0);for(let i=0;i<ni;i++)drop(e.x+rand(-40,40),e.y+rand(-40,40),'item',itemCode('g'+(1+(Math.random()<0.35?1:0)+(Math.random()<0.12?1:0))+(Math.random()*5|0),S.wave));
     if(Math.random()<0.1)drop(e.x,e.y+30,'item',itemCode('c'+(Math.random()*CLK.length|0),S.wave));
     if(Math.random()<0.25)drop(e.x+30,e.y,'item',itemCode('r'+(Math.random()*RLK.length|0),S.wave));
     drop(e.x,e.y,'heart',0);S.banner={txt:BOSSES[e.bv||0].name+' falls',t:0};S.shake=10;
     for(const q of S.players)if(!q.down)heal(q,q.max);
   }else{
-    drop(e.x,e.y,'xp',Math.max(1,Math.round(e.xp*(1+0.1*(S.wave-1))*gm)));
-    const gc=e.elite?1:(0.1+(p&&p.uq.bloodmoon?0.2:0));
-    if(!S.demo&&Math.random()<gc){const n=e.elite?6+(Math.random()*5|0):1;for(let i=0;i<n;i++)drop(e.x+rand(-14,14),e.y+rand(-10,10),'gold',Math.max(1,Math.round((1+S.wave*0.06)*gm)))}
+    drop(e.x,e.y,'xp',Math.max(1,Math.round(e.xp*(1+0.05*(S.wave-1))*gm)));
+    const gc=e.elite?1:(0.06+(p&&p.uq.bloodmoon?0.12:0));
+    if(!S.demo&&Math.random()<gc){const n=e.elite?3+(Math.random()*3|0):1;for(let i=0;i<n;i++)drop(e.x+rand(-14,14),e.y+rand(-10,10),'gold',Math.max(1,Math.round((1+Math.min(S.wave,30)*0.03)*gm)))}
     if(!S.demo&&!S.mut.includes('nomercy')&&(e.elite||Math.random()<0.008))drop(e.x+8,e.y,'heart',0);
     if(e.elite&&!S.demo){if(Math.random()<0.06)drop(e.x-10,e.y,'item',itemCode('g'+(Math.random()<0.25?2:1)+(Math.random()*5|0),S.wave));if(Math.random()<0.015)drop(e.x,e.y-10,'item',itemCode('r'+(Math.random()*RLK.length|0),S.wave))}
   }
@@ -1098,7 +1132,7 @@ function collect(g,p){
   if(g.k==='heart'){if(!p.st.noHeart){heal(p,30);addText({x:p.x,y:p.y-34,v:'+30',t:0,c:-2});sfx('heal')}}
   else if(g.k==='gold'){addGold(g.v*p.st.gold*GOLD_M);if(p.uq.gilded)heal(p,1);sfx('coin')}
   else if(g.k==='item'){const it=itemOf(g.v),r=giveItem(p,g.v);S.banner={txt:r==='full'?`P${p.slot+1}'s bag is full`:`P${p.slot+1} found ${it.name}`,t:0};sfx('level')}
-  else{const v=g.v*p.st.xp;S.xp+=v;S.xpTot+=v;heroXp(v);sfx('gem')}
+  else{const v=g.v*p.st.xp;S.xp+=v;S.xpTot+=v;sfx('gem')}
   if(p.sets.lantern>=3)heal(p,1);
 }
 function hurtPlayer(p,d,src){
@@ -1115,13 +1149,13 @@ function hurtPlayer(p,d,src){
   if(p.hp<=0){
     if(p.undy>0){p.undy=0;p.usedUndy=1;p.hp=1;p.inv=1.5;S.banner={txt:`P${p.slot+1} refuses to fall`,t:0};return}
     if(p.uq.phoenix&&!p.phx){p.phx=1;p.hp=p.max;p.inv=2;aoe(p.x,p.y,180,(60+S.wave*12)*p.st.dmg,p.slot,'combo',EF,400);addFx({k:'burst',x:p.x,y:p.y,r:180,t:0,life:0.6,c:4});S.banner={txt:`P${p.slot+1} rises from the flames`,t:0};sfx('revive');return}
-    p.hp=0;p.down=true;p.rev=0;p.sreT=p.srev>0?2.5:0;sfx('down');
+    p.hp=0;p.down=true;p.rev=0;p.sreT=p.srev>0?2.5:0;sfx('down');S.dread*=DREAD.down;
     if(S.players.some(q=>!q.down))S.banner={txt:`P${p.slot+1} is down. Stand beside them to revive.`,t:0}}
 }
 
 /* ---------- weapons ---------- */
 const nearOrAhead=(p,r)=>nearest(p.x,p.y,r,1)[0]||null;
-function wdm(p,w){return p.st.dmg*p.st.wpm*(w===p.w[CLASSES[p.cls].w]?p.st.wdm:1)*(1+(w.bon||0))*(w.evo?1.5:1)}
+function wdm(p,w){return p.st.dmg*p.st.wpm*(w===p.w[CLASSES[p.cls].w]?p.st.wdm:1)*(1+(w.bon||0))*(w.evo?1.5:1)*(w.echo?0.5:1)}
 const FIRE={
   cleave(p,w,l){
     const D=WEAP.cleave,R=D.rad(l)*p.st.area*(w.evo?1.2:1),a=Math.atan2(p.fy,p.fx),h=w.evo?Math.PI:1.15,back=l>=5,d=D.dmg(l)*wdm(p,w);let struck=0;
@@ -1209,7 +1243,7 @@ function weapons(p,dt){
   for(const id in p.w){const w=p.w[id],D=WEAP[id];
     if(id==='orbit'){orbitHits(p,w);continue}
     if(D.sum&&id!=='turret'){summonTick(p,id,w,dt);continue}
-    if(w.ec>0){w.ec-=dt;if(w.ec<=0)FIRE[id](p,w,w.lv)}
+    if(w.ec>0){w.ec-=dt;if(w.ec<=0){w.echo=1;FIRE[id](p,w,w.lv);w.echo=0}}
     w.cd-=dt;if(w.cd>0)continue;
     const ok=FIRE[id](p,w,w.lv);
     w.cd=ok?D.cd(w.lv)*cm*(id==='volley'?1-0.07*tl(p,'fleet'):1)*(id==='turret'?1:1):0.12;
@@ -1590,7 +1624,7 @@ function camFollow(dt){
     if(v.p)VSZ[v.p.slot]=[v.w/v.z,v.h/v.z];else if(!v.ov)for(const p of S.players)if(!p.bot)VSZ[p.slot]=[v.w/v.z,v.h/v.z]}
   if(vs[0].cam){S.cam.x=vs[0].cam.x;S.cam.y=vs[0].cam.y}
 }
-const xpNeed=l=>Math.round((5+l*6+Math.pow(l,1.7)*1.5)*(1+0.3*(S.players.length-1)));
+const xpNeed=l=>Math.round((5+l*6+Math.pow(l,2)*1.5)*(1+0.3*(S.players.length-1)));
 function step(dt){
   S.t+=dt;S.det=0;
   const vw=W/zoom,vh=H/zoom;
@@ -1609,7 +1643,7 @@ function step(dt){
   updGems(dt);
   S.foes=S.foes.filter(e=>!e.dead);
   decay(dt);
-  while(S.xp>=S.next){S.xp-=S.next;S.lv++;S.next=xpNeed(S.lv);S.pend++}
+  while(S.xp>=S.next)levelUp();
   if(S.pend>0&&(S.mode==='play'||S.mode==='title')){
     if(S.demo){for(const p of S.players){const o=roll(p,false);apply(p,o[Math.random()*o.length|0])}S.pend=0}
     else openLevel();
@@ -1652,11 +1686,11 @@ function roll(p,leg){
   for(const id of TKEYS){const T=TAL[id],l=tl(p,id);if(T.cls!==p.cls||l>=T.max)continue;
     if(id==='swarm'&&!SUMS.some(k=>p.w[SUMW[k]]&&capOf(p,k)<MCAP))continue;
     add({t:'c',id,lv:l+1},id==='swarm'?6:5)}
-  if(S.lv>=4)for(const id in UNQ){const U=UNQ[id];if(p.uq[id]||(U.cls!==undefined&&U.cls!==p.cls))continue;add({t:'u',id,lv:1},0.025*(U.rare||1)*Math.min(2,1+luck)*(leg?4:1))}
+  if(S.lv>=4&&Object.keys(p.uq).length<UQ_MAX)for(const id in UNQ){const U=UNQ[id];if(p.uq[id]||(U.cls!==undefined&&U.cls!==p.cls))continue;add({t:'u',id,lv:1},0.025*(U.rare||1)*Math.min(2,1+luck)*(leg?4:1))}
   if(S.lv>=6&&Object.keys(p.cu).length<3)for(const id in CUR){const C=CUR[id];if(p.cu[id]||(C.cls!==undefined&&C.cls!==p.cls))continue;add({t:'x',id,lv:1},0.3)}
   for(const id in p.w){const w=p.w[id],D=WEAP[id];if(w.lv>=WMAX&&!w.evo&&D.evo&&p.pas[D.evo])add({t:'e',id,lv:1},40)}
   for(const sid in SYN)if(!p.syn[sid]&&synReady(p,sid))add({t:'s',id:sid,lv:1},20);
-  for(const id of FKEYS)add({t:'f',id,lv:1},pool.length<6?2:0.35);
+  for(const id of FKEYS)add({t:'f',id,lv:(p.fc[id]||0)+1},pool.length<6?2:0.35);
   const out=[];
   while(out.length<3&&pool.length){let s=0;for(const o of pool)s+=o.wt;let r=Math.random()*s,k=0;for(;k<pool.length-1;k++){if((r-=pool[k].wt)<0)break}
     const o=pool.splice(k,1)[0];if(o.t==='f'&&out.some(q=>q.t==='f'))continue;out.push(o)}
@@ -1676,7 +1710,7 @@ function apply(p,o){
   else if(o.t==='x'&&CUR[o.id]){p.cu[o.id]=1;S.banner={txt:`${nm} takes ${CUR[o.id].name}`,t:0}}
   else if(o.t==='e'&&p.w[o.id]){p.w[o.id].evo=1;S.banner={txt:`${nm}'s ${WEAP[o.id].name} became ${WEAP[o.id].en}`,t:0}}
   else if(o.t==='s'&&SYN[o.id]){p.syn[o.id]=1;S.banner={txt:`${nm} unlocked ${SYN[o.id].name}`,t:0}}
-  else if(o.t==='f'&&FILL[o.id])FILL[o.id].ap(p,m);
+  else if(o.t==='f'&&FILL[o.id]){const n=p.fc[o.id]||0;FILL[o.id].ap(p,m*Math.pow(FILL_DECAY,n));p.fc[o.id]=n+1}
   else heal(p,p.max);
   recalc(p);runMods();
   if(o.t==='p'&&o.id==='vigor')p.hp=Math.min(p.max,p.hp+PAS.vigor.per*m);
@@ -1704,11 +1738,11 @@ function optInfo(o,p){
     return {name:D.name,tag:a?`Level ${b}`:(D.sum?'New summon':'New weapon'),desc:(a?wDelta(o.id,a,b):D.desc+(o.r>=3?' Starts at level 2.':''))+bonus+(b>=WMAX&&D.evo&&!(h&&h.evo)?` At level ${WMAX} with ${PAS[D.evo].name} it can evolve.`:'')}}
   if(o.t==='p'){const P=PAS[o.id],h=p&&p.pas[o.id];return {name:P.name,tag:h?`Passive, level ${h.lv+1}`:'New passive',desc:P.txt(P.per*m)}}
   if(o.t==='c'){const T=TAL[o.id],l=Math.min(T.max,tl(p,o.id)+(o.id==='swarm'?[1,1,2,3][o.r|0]:o.r>=2?2:1));return {name:T.name,tag:`${CLASSES[T.cls].name} talent${T.max<99?`, level ${l}`:''}`,desc:o.id==='swarm'?`Every kind of summon: keep ${3*(l-tl(p,o.id))} more at once, up to ${MCAP} of each.`:T.desc(l)}}
-  if(o.t==='u')return {name:UNQ[o.id].name,tag:'Unique',desc:UNQ[o.id].desc};
+  if(o.t==='u'){const n=p&&p.uq?Object.keys(p.uq).length:0;return {name:UNQ[o.id].name,tag:`Unique, ${Math.min(UQ_MAX,n+1)} of ${UQ_MAX} this run`,desc:UNQ[o.id].desc}}
   if(o.t==='x')return {name:CUR[o.id].name,tag:'Curse',desc:CUR[o.id].desc+' It cannot be removed.'};
   if(o.t==='e'){const D=WEAP[o.id];return {name:D.en,tag:`Evolves ${D.name}`,desc:D.ed}}
   if(o.t==='s')return {name:SYN[o.id].name,tag:'Synergy',desc:SYN[o.id].desc};
-  if(o.t==='f')return {name:FILL[o.id].name,tag:'Boon',desc:FILL[o.id].txt(m)};
+  if(o.t==='f'){const n=Math.max(0,(o.lv|0)-1);return {name:FILL[o.id].name,tag:n?`Boon, taken ${n} time${n>1?'s':''}`:'Boon',desc:FILL[o.id].txt(m*Math.pow(FILL_DECAY,n))+' Each time you take it again, it gives 10% less.'}}
   return {name:'Second wind',tag:'Heal',desc:'Restore all health.'};
 }
 /* bots and absent players pick on their own */
@@ -1913,7 +1947,7 @@ function metaHTML(tab){
   }
   if(tab==='talents'){
     const left=PF.tp-treeSpent();
-    return `<p class="lead">You earn a talent point for every ${TP_WAVES} waves survived, counted over all your runs on this computer: <b>${PF.wv%TP_WAVES} of ${TP_WAVES}</b> toward the next. Points left: <b>${left}</b> of ${PF.tp}. Each talent needs a rank in the one above it.</p>
+    return `<p class="lead">You earn a talent point for every ${TP_LV} levels gained, counted over all your runs on this computer: <b>${PF.lvc%TP_LV} of ${TP_LV}</b> toward the next. Points left: <b>${left}</b> of ${PF.tp}. Each talent needs a rank in the one above it.</p>
       <div class="tree">${TBR.map(b=>`<div class="br"><h3>${TREE[b].name}</h3>${TREE[b].nodes.map(n=>{const r=PF.tree[n.id]||0,par=TNODE[n.id].parent,open=!par||(PF.tree[par]||0)>0,can=open&&r<n.max&&left>0;
         return `<button class="node${r?' has':''}${open?'':' lock'}" data-a="tree" data-id="${n.id}" ${can?'':'aria-disabled="true"'}><b>${n.name}</b><span class="rk">${r} / ${n.max}</span><span class="ds">${n.txt(Math.max(1,r))}</span></button>`}).join('')}</div>`).join('')}</div>
       <div class="row"><button class="ghost" data-a="treereset" ${treeSpent()?'':'disabled'}>Take back all points</button></div>`;
@@ -1924,6 +1958,15 @@ function metaHTML(tab){
       <div class="arm">${MKEYS.map(k=>`<div class="ar"><b>${MUT[k].name}</b><span class="rk">+${pct(MUT[k].bonus)}</span><span class="ds">${MUT[k].desc}</span><button class="rdy sm" data-a="mut" data-id="${k}" aria-pressed="${on.includes(k)}" style="--pc:var(--mint)">${on.includes(k)?'On':'Off'}</button></div>`).join('')}</div>`;
   }
   if(tab==='passives')return ptHTML();
+  if(tab==='reset'){
+    if(UI.rst===2)return `<p class="lead"><b>Your account is fresh.</b> You have 150 gold and nothing else. Good luck out there.</p>`;
+    if(NET)return `<p class="lead">Leave the online game first, then you can reset your account here.</p>`;
+    const lose=`<ul class="lose"><li>Gold, back to 150 (you have ${PF.gold.toLocaleString()})</li><li>Every armory rank</li><li>Talent points and the talent tree (${PF.tp} points)</li><li>Every hero level and passive tree</li><li>Mutators you turned on, your best wave (${PF.best}) and runs played (${PF.runs})</li><li>The secret you found in the shop, if you found it</li></ul>`;
+    if(UI.rst===1)return `<p class="warn">Are you sure? This erases everything below on this computer and in your saved profile. It cannot be undone.</p>${lose}
+      <div class="row"><button class="danger" data-a="reset2">Yes, erase everything</button><button class="ghost" data-a="reset0">No, keep my progress</button></div>`;
+    return `<p class="lead">Start over from nothing, as if you had never played. Your settings (sound, music, auto-pick, split screen) stay. This takes away:</p>${lose}
+      <div class="row"><button class="ghost" data-a="reset1">Reset my account</button></div>`;
+  }
   if(tab==='settings'){
     const row=(k,n,d)=>`<div class="ar"><b>${n}</b><span class="ds">${d}</span><button class="rdy sm" data-a="set" data-id="${k}" aria-pressed="${!!PF.set[k]}" style="--pc:var(--mint)">${PF.set[k]?'On':'Off'}</button></div>`;
     return `<div class="arm">${row('auto','Auto-pick upgrades','Level-ups pick an upgrade for you without stopping the game, the way an AI helper would.')}${row('split','Split screen','Players on one computer each get their own part of the screen and can roam apart. Turn it off to share one view.')}
@@ -1945,6 +1988,8 @@ function metaAct(a,id){
   else if(a==='set'){if(!(id in PF.set)||id==='mus')return;PF.set[id]=PF.set[id]?0:1;pfSave();if(id==='auto')autoBtn()}
   else if(a==='mus'){PF.set.mus=clamp((PF.set.mus|0)+(Number(id)||0),0,100);pfSave();musVol()}
   else if(a==='pt'||a==='ptreset'||a==='ptc'||a==='ptz'){ptAct(a,id);return}
+  else if(a==='reset0'||a==='reset1'){UI.rst=a==='reset1'?1:0}
+  else if(a==='reset2'){if(NET||UI.rst!==1)return;pfReset();UI.rst=2;sfx('down');onProfile()}
   else if(a==='fs'){if(window.lfDesktop&&window.lfDesktop.toggleFullScreen)window.lfDesktop.toggleFullScreen()}
 }
 function metaChanged(){
@@ -2265,7 +2310,8 @@ function hudGlobal(vs){
   ctx.fillStyle='#ffcf4a';ctx.beginPath();ctx.arc(m+6,58,5,0,TAU);ctx.fill();txt(`${Math.floor(S.online==='guest'?PF.gold:PF.gold).toLocaleString()}`,m+16,63,'#ffe7a0');
   ctx.textAlign='right';txt(`${S.kills.toLocaleString()} slain`,W-m,44,'#eef3e6');
   ctx.font=`700 12px ${FONT}`;let ry=62;if(S.rew>1){txt(`Mutators +${pct(S.rew-1)}`,W-m,ry,'#ffb0c0');ry+=16}
-  if(S.bell)txt(`${S.bell} bell${S.bell>1?'s':''} ringing: +${pct(BELL.rate*S.bell)} foes`,W-m,ry,'#d6a8ff');
+  if(S.bell){txt(`${S.bell} bell${S.bell>1?'s':''} ringing: +${pct(BELL.rate*S.bell)} foes`,W-m,ry,'#d6a8ff');ry+=16}
+  if(S.dread>=0.05){txt(`Dread: foes +${pct(dreadHp(S.dread)-1)} health, +${pct(dreadDmg(S.dread)-1)} damage`,W-m,ry,'#ff9a8a');ry+=16}
   ctx.textAlign='center';ctx.font=`700 30px ${DISP}`;
   const bosses=S.foes.filter(e=>e.boss);
   if(S.mode!=='shop'&&S.wave>0){txt(`Wave ${S.wave}`,W/2,52,'#f6efdc');
@@ -2276,7 +2322,7 @@ function hudGlobal(vs){
     const n=S.players.length,cols=n<=2?n:Math.min(n,W<700?2:4),pw=Math.min(240,(W-(cols+1)*m)/cols),rows=Math.ceil(n/cols),cmp=n>2&&H<560;
     S.players.forEach((p,i)=>{const I=panelInfo(p,cmp),col=i%cols,row=Math.floor(i/cols);
       drawPanel(p,I,n<=2?(i===0?m:W-m-pw):m+col*(pw+m)+(W-(cols*(pw+m)+m))/2,H-m-(rows-row)*(I.ph+6)+6,pw)});
-  }else{let by=S.bell||S.rew>1?100:80;for(const p of S.players)if(p.bot){const I=panelInfo(p,true);drawPanel(p,I,W-m-200,by,200);by+=I.ph+6}}
+  }else{let by=ry+20;for(const p of S.players)if(p.bot){const I=panelInfo(p,true);drawPanel(p,I,W-m-200,by,200);by+=I.ph+6}}
   {const nb=Math.min(3,S.foes.filter(e=>e.boss).length);TOASTS.forEach((t,i)=>{ctx.globalAlpha=clamp(Math.min(t.t*4,(4-t.t)/0.8),0,1);ctx.textAlign='center';ctx.font=`800 15px ${FONT}`;txt(t.txt,W/2,98+nb*30+i*22,t.c)});ctx.globalAlpha=1}
   if(S.banner){const t=S.banner.t,a=t<0.3?t/0.3:t>2.5?(3-t)/0.5:1;ctx.globalAlpha=clamp(a,0,1);ctx.textAlign='center';
     ctx.font=`700 ${W<520?20:28}px ${DISP}`;txt(S.banner.txt,W/2,Math.max(150,H*0.28),'#f6efdc');ctx.globalAlpha=1}
@@ -2436,7 +2482,7 @@ function ptHTML(){
     const R={s:12,c:14,n:19,k:25,r:21}[n.k]+(i===PTN-1?5:0),lab=n.k==='r'?CLASSES[n.cls].name:n.k!=='s'?n.name:'';
     nd+=`<g class="pn k-${n.k}${st?' '+st:''}${n.k==='r'&&n.cls===c?' me':''}" data-pt="${i}" transform="translate(${n.pos[0]} ${n.pos[1]})"><circle r="${R}"/>${n.k==='k'||i===PTN-1?`<circle class="in" r="${R-8}"/>`:''}${lab?`<text y="${R+19}">${esc(lab)}</text>`:''}</g>`}
   return `<div class="pthead"><div class="ptcls">${CLASSES.map((K,k)=>`<button class="ghost sm${k===c?' on':''}" data-a="ptc" data-id="${k}" aria-pressed="${k===c}">${K.name}</button>`).join('')}</div>
-    <p class="lead"><b>${C.name}</b>, hero level ${lv}: ${Math.floor(xp).toLocaleString()} of ${need.toLocaleString()} light to the next. Every bit of light a run gathers also goes to the hero you played, and each hero level gives a passive point. Points left: <b>${left}</b> of ${lv-1}.</p></div>
+    <p class="lead"><b>${C.name}</b>, hero level ${lv}: ${Math.floor(xp).toLocaleString()} of ${need.toLocaleString()} experience to the next. Every wave you clear gives the hero you played experience equal to the wave's number (wave 30 gives 30), and each hero level gives a passive point. Points left: <b>${left}</b> of ${lv-1}.</p></div>
     <div class="ptwrap"><svg class="ptree" viewBox="${vb.map(v=>Math.round(v)).join(' ')}" role="img" aria-label="Passive tree for ${esc(C.name)}"><g class="ed">${ed}</g>${nd}</svg>
     <div class="ptside"><div id="ptInfo" class="ptinfo">${ptInfo(UI.ph,c)}</div>
       <div class="row sm"><button class="ghost sm" data-a="ptz" data-id="in">Zoom in</button><button class="ghost sm" data-a="ptz" data-id="out">Zoom out</button><button class="ghost sm" data-a="ptz" data-id="home">Go to ${esc(C.name)}</button><button class="ghost sm" data-a="ptz" data-id="fit">Show all</button></div>
@@ -2570,7 +2616,7 @@ function renderLobby(){
 }
 function renderTitleBar(){
   const pp=CLASSES.reduce((a,c,k)=>a+ptState(k).left,0);
-  $('#tBar').innerHTML=`<span>${goldTxt()}</span><span>Best: wave ${PF.best}</span><span>Talent points: ${PF.tp-treeSpent()}</span>${pp?`<span>Passive points: ${pp}</span>`:''}${PF.mut.length?`<span>Mutators: ${PF.mut.length}</span>`:''}`;
+  $('#tBar').innerHTML=`<span>${goldTxt()}</span><span>Best: wave ${PF.best}</span><span>Talent points: ${PF.tp-treeSpent()}</span>${pp?`<span>Passive points: ${pp}</span>`:''}${PF.mut.length?`<span>Mutators: ${PF.mut.length}</span>`:''}${pfNote?`<span class="warn">${esc(pfNote)}</span>`:''}`;
 }
 function drawPortraits(){
   document.querySelectorAll('#slots canvas[data-c]').forEach(c=>drawPortrait(c,+c.dataset.c,+c.dataset.p));
@@ -2636,7 +2682,7 @@ function startGame(){
   if(lob.some(s=>!s.bot))newGame(lob);
 }
 /* armory, talents, mutators and settings from the title screen */
-function openMeta(tab){UI.metaOpen=true;UI.meta=tab;renderMeta();sync()}
+function openMeta(tab){UI.metaOpen=true;UI.meta=tab;UI.rst=0;renderMeta();sync()}
 function closeMeta(){UI.metaOpen=false;renderLobby();sync()}
 function renderMeta(){
   document.querySelectorAll('#mTabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===UI.meta)));
@@ -2651,7 +2697,7 @@ function onProfile(){musBtn();autoBtn();if(S&&S.mode==='title'){if(UI.metaOpen)r
    its shop actions. Gold, the armory and talents stay on each person's own computer. */
 let NET=null,ROOM=null,netState='checking',netNote='',busy=false,listKey='';
 /* raise whenever the snapshot or the messages change, so players on different versions are told to update */
-const PROTO=4;
+const PROTO=5;
 const SA=!!window.lfDesktop;
 const MYID=Math.random().toString(36).slice(2,10);
 const MISMATCH='Someone here has a different version of Lanternfall. Everyone reload the page, or close and reopen the app, to get the newest one.';
@@ -2864,7 +2910,7 @@ function sendSnap(){
   const gi={};for(const id in NET.peers)if(NET.peers[id].slot>=0)gi[id]=NET.peers[id].slot;
   const s={q:++NET.q,rd:S.rd,m:S.mode,t:Math.round(S.t*10),gi,
     x:[Math.floor(S.xp),S.next,S.lv,S.kills,lvNum(),S.pend],w:[S.wave,Math.round(S.wt*10),S.cleared,S.waveOn?1:0],gd:Math.floor(S.gold),rw:Math.round(S.rew*100),
-    tt:S.team.tether,sh:Math.round(S.shake),bn:S.banner?[S.banner.txt,Math.round(S.banner.t*10)]:0,bl:S.bell,xt:Math.floor(S.xpTot),
+    tt:S.team.tether,sh:Math.round(S.shake),bn:S.banner?[S.banner.txt,Math.round(S.banner.t*10)]:0,bl:S.bell,dr:Math.round(S.dread*100),
     p:S.players.map(p=>{const og=p.w.orbit?orbitGeo(p,p.w.orbit):[0,0];
       return [p.slot,p.cls,Math.round(p.x),Math.round(p.y),p.face,Math.round((p.walk%0.5712)*1000),Math.ceil(p.hp),p.max,p.down?1:0,Math.round(p.rev*100),p.inv>0?1:0,
         wCode(p),Object.entries(p.pas).map(([id,h])=>e1(PIDS.indexOf(id))+e1(h.lv)).join(''),Object.entries(p.tal).map(([id,l])=>e1(TKEYS.indexOf(id))+e1(l)).join(''),
@@ -2980,17 +3026,17 @@ function applySnap(s){
   const N=NET,now=performance.now(),prev=S.mode,bit=1<<clamp(N.slot|0,0,3);
   const A=(Array.isArray(s.r)?s.r:[]).find(a=>Array.isArray(a)&&(Number(a[2])&bit))||[],cx=Number(A[0])||0,cy=Number(A[1])||0,str=i=>typeof A[i]==='string'?A[i]:'';
   const isNew=s.rd!==N.rd;N.rd=s.rd;
-  if(isNew){S.players=[];S.foes=[];S.minions=[];S.fx=[];S.texts=[];S.parts=[];S.cams={};S.t=0;S.xp=0;S.lv=1;N.picked=-1;N.lastGold=null;N.lastCl=null;N.lastXt=null;PF.runs++;pfSave()}
+  if(isNew){S.players=[];S.foes=[];S.minions=[];S.fx=[];S.texts=[];S.parts=[];S.cams={};S.t=0;S.xp=0;S.lv=1;N.picked=-1;N.lastGold=null;N.lastCl=null;N.lastLv=null;PF.runs++;pfSave()}
   S.mode=['play','level','pause','over','shop'].includes(s.m)?s.m:'play';
   const ht=(Number(s.t)||0)/10;if(Math.abs(S.t-ht)>0.4)S.t=ht;
   const x=Array.isArray(s.x)?s.x.map(v=>Number(v)||0):[0,1,1,0,1,0];
   if(!isNew&&(x[0]>S.xp||x[2]>S.lv))sfx('gem');
   S.xp=x[0];S.next=Math.max(1,x[1]);S.lv=x[2];S.kills=x[3];S.lvT=x[4];S.pend=x[5];
+  if(N.lastLv==null)N.lastLv=S.lv;else if(S.lv>N.lastLv){for(let i=N.lastLv;i<S.lv&&i<N.lastLv+20;i++)lvDone();N.lastLv=S.lv}
   const w=Array.isArray(s.w)?s.w.map(v=>Number(v)||0):[1,0,0,1];S.wave=w[0];S.wt=w[1]/10;S.cleared=w[2];S.waveOn=w[3]===1;
   const gd=Number(s.gd)||0;if(N.lastGold===null)N.lastGold=gd;else if(gd>N.lastGold){PF.gold+=gd-N.lastGold;N.lastGold=gd;pfSave();sfx('coin')}S.gold=gd;
-  if(N.lastCl===null)N.lastCl=S.cleared;else if(S.cleared>N.lastCl){for(let i=N.lastCl;i<S.cleared&&i<N.lastCl+5;i++)waveDone();N.lastCl=S.cleared}
-  S.bell=clamp(Number(s.bl)|0,0,9999);
-  const xt=Number(s.xt)||0;if(N.lastXt==null)N.lastXt=xt;else if(xt>N.lastXt){const v=xt-N.lastXt;N.lastXt=xt;if(S.players.length)heroXp(v)}
+  if(N.lastCl===null)N.lastCl=S.cleared;else if(S.cleared>N.lastCl){for(let i=N.lastCl;i<S.cleared&&i<N.lastCl+5;i++)waveDone(i+1);N.lastCl=S.cleared}
+  S.bell=clamp(Number(s.bl)|0,0,9999);S.dread=clamp((Number(s.dr)||0)/100,0,DREAD.max);
   S.rew=(Number(s.rw)||100)/100;
   S.team.tether=clamp(Number(s.tt)|0,0,WMAX);S.shake=Math.max(S.shake,Number(s.sh)||0);
   if(Array.isArray(s.bn)&&typeof s.bn[0]==='string'){if(!S.banner||S.banner.txt!==s.bn[0]){S.banner={txt:s.bn[0].slice(0,90),t:(Number(s.bn[1])||0)/10};if(/rises|boss comes/.test(s.bn[0]))sfx('boss')}}
@@ -3293,7 +3339,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&NET&&NET.role==='host')bgTimer=setInterval(()=>tick(performance.now(),false),33);
 });
 function start(data){
-  try{if(data&&data.S&&data.S.v===4&&Array.isArray(data.S.players)&&data.S.players.length&&!data.S.online&&!data.S.demo){S=data.S;if(data.L&&data.L.slots&&data.L.slots.length===4)L=data.L;L.count=0;
+  try{if(data&&data.S&&data.S.v===5&&Array.isArray(data.S.players)&&data.S.players.length&&!data.S.online&&!data.S.demo){S=data.S;if(data.L&&data.L.slots&&data.L.slots.length===4)L=data.L;L.count=0;
     if(S.mode==='play')S.mode='pause';if(S.mode==='level'&&!S.choices)S.mode='play';if(S.mode==='shop'&&!S.shop)openShop()}}catch(e){S=null}
   if(!S)newDemo();
   renderLobby();if(S.mode==='level')renderLevel();if(S.mode==='over')renderEnd();if(S.mode==='shop')renderShop();sync();
@@ -3302,7 +3348,7 @@ function start(data){
 }
 /* test hook, only when served from this computer during development */
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)||/[?&]lftest\b/.test(location.search))window.__lf={get S(){return S},get L(){return L},get PF(){return PF},get NET(){return NET},
-  fn:{startWave,endWave,openShop,closeShop,spawnBoss,spawnFoe,giveItem,itemCode,itemOf,recalc,apply,roll,shopAct,makeElite,hurtPlayer,kill,openLevel,choose,lobbyAct,startGame,metaAct,pfSave,botPick,step,addGold,render,hostOnline,joinOnline,netLobbyAct,leaveOnline,guestPick:typeof guestPick==='function'?guestPick:null,mySlot,heroXp,heroLv,viewList,ptNext,ptWith,ptHas,ptList,ptAct,ptState,bellCost,toggleAuto,musWant,musBuild,musStep,netAreas,waveDone,foeCap,toggleMusic},get PT(){return PT},get VSZ(){return VSZ},get MUS(){return MUS},SONGS};
+  fn:{startWave,endWave,openShop,closeShop,spawnBoss,spawnFoe,giveItem,itemCode,itemOf,recalc,apply,roll,shopAct,makeElite,hurtPlayer,kill,openLevel,choose,lobbyAct,startGame,metaAct,pfSave,botPick,step,addGold,render,hostOnline,joinOnline,netLobbyAct,leaveOnline,guestPick:typeof guestPick==='function'?guestPick:null,mySlot,heroXp,heroLv,viewList,ptNext,ptWith,ptHas,ptList,ptAct,ptState,bellCost,toggleAuto,musWant,musBuild,musStep,netAreas,waveDone,foeCap,toggleMusic,tick},get PT(){return PT},get VSZ(){return VSZ},get MUS(){return MUS},SONGS};
 if(window.claude&&window.claude.hot&&window.claude.hot.snapshot)window.claude.hot.snapshot(()=>({S,L}));
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot?window.claude.hot.data:{});
 
