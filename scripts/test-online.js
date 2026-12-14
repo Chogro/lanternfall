@@ -19,8 +19,10 @@ const mk = (i) => {
   return w;
 };
 const js = (w, code) => w.webContents.executeJavaScript(code);
+// the players take the first upgrade offered whenever they level up, so the game does not wait on them
+const picker = (w) => js(w, "setInterval(()=>{const S=__lf.S,N=__lf.NET;if(S.mode!=='level'||!S.choices)return;const ci=S.players.findIndex(p=>p.slot===(N&&N.role==='guest'?N.slot:0));if(ci>=0&&S.choices[ci]&&!S.choices[ci].done)__lf.fn.choose(ci,0)},400)");
 const text = (w, sel) => js(w, `(document.querySelector(${JSON.stringify(sel)})||{}).textContent||''`);
-const view = (w) => js(w, `(()=>{const S=__lf.S;return {mode:S.mode,online:S.online,wave:S.wave,t:Math.round(S.t),kills:S.kills,foes:S.foes.length,heroes:S.players.map(p=>p.cls+(p.lost?'(AI)':'')).join(' '),me:(()=>{const N=__lf.NET,m=S.players.find(p=>p.slot===(N&&N.role==='guest'?N.slot:0));return m?[Math.round(m.x),Math.round(m.y)]:null})(),cam:(()=>{const c=Object.values(S.cams||{})[0];return c?[Math.round(c.x),Math.round(c.y)]:null})(),pres:__lf.NET&&__lf.NET.role==='host'?JSON.stringify(__lf.NET.pres).length:undefined,areas:__lf.NET&&__lf.NET.role==='host'&&__lf.NET.pres.s&&__lf.NET.pres.s.r?__lf.NET.pres.s.r.length:undefined}})()`);
+const view = (w) => js(w, `(()=>{const S=__lf.S;return {mode:S.mode,online:S.online,wave:S.wave,t:Math.round(S.t),kills:S.kills,foes:S.foes.length,heroes:S.players.map(p=>p.cls+(p.lost?'(AI)':'')+(p.down?'(down)':'')).join(' '),me:(()=>{const N=__lf.NET,m=S.players.find(p=>p.slot===(N&&N.role==='guest'?N.slot:0));return m?[Math.round(m.x),Math.round(m.y)]:null})(),cam:(()=>{const c=Object.values(S.cams||{})[0];return c?[Math.round(c.x),Math.round(c.y)]:null})(),pres:__lf.NET&&__lf.NET.role==='host'?JSON.stringify(__lf.NET.pres).length:undefined,areas:__lf.NET&&__lf.NET.role==='host'&&__lf.NET.pres.s&&__lf.NET.pres.s.r?__lf.NET.pres.s.r.length:undefined}})()`);
 
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
@@ -55,6 +57,9 @@ app.whenReady().then(async () => {
       for (let i = 0; i < 30 && shop < 4; i++) { await wait(500); shop = (await Promise.all(W.map((w) => js(w, "!document.getElementById('shop').hidden")))).filter(Boolean).length; }
       log.push(['opening shop on all four', shop === 4]);
       for (const w of W) await js(w, "(document.querySelector('#shReady button')||{click(){}}).click()");
+      for (const w of W) await picker(w);
+      // keep every hero standing, so the test can check that a friend who rejoins can walk again
+      await js(W[0], "setInterval(()=>__lf.S.players.forEach(p=>{if(!p.down)p.hp=p.max}),200)");
       await wait(2500);
       // the friends walk about for a few seconds
       for (let i = 1; i < 4; i++) await js(W[i], `dispatchEvent(new KeyboardEvent('keydown',{code:'${['KeyD', 'KeyA', 'KeyW', 'KeyS'][i]}',bubbles:true}))`);
@@ -68,6 +73,27 @@ app.whenReady().then(async () => {
       W[3].destroy();
       await wait(9000);
       log.push(['host after player 4 dropped', await view(W[0])]);
+      // player 4 opens the game again (same storage) and presses Rejoin: they should get their own hero back
+      W[3] = mk(3);
+      let rj = '';
+      for (let i = 0; i < 30 && !rj; i++) { await wait(500); rj = await text(W[3], '#oList button[data-rj]'); }
+      log.push(['rejoin button', rj]);
+      if (rj) {
+        await js(W[3], "document.querySelector('#oList button[data-rj]').click()");
+        await picker(W[3]);
+        let back = '';
+        for (let i = 0; i < 40 && !/back/.test(back); i++) { await wait(500); back = await js(W[0], "(__lf.S.banner&&__lf.S.banner.txt)||''"); }
+        await wait(3000);
+        log.push(['after rejoin', back, 'slot ' + await js(W[3], '__lf.NET&&__lf.NET.slot'), await view(W[0]), await view(W[3])]);
+        // and they can move their hero again
+        const hostSees4 = "(()=>{const p=__lf.S.players.find(p=>p.slot===3);return [Math.round(p.x),Math.round(p.y)]})()";
+        const before = await js(W[0], hostSees4);
+        await js(W[3], "dispatchEvent(new KeyboardEvent('keydown',{code:'KeyD',bubbles:true}))");
+        await wait(3000);
+        await js(W[3], "dispatchEvent(new KeyboardEvent('keyup',{code:'KeyD',bubbles:true}))");
+        await wait(2000);
+        log.push(['player 4 walks right', 'host saw them at', before, 'then', await js(W[0], hostSees4), await view(W[3])]);
+      }
     } else {
       log.push(['status', ...(await Promise.all(W.map((w) => text(w, '#oMsg'))))]);
     }

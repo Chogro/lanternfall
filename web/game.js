@@ -289,6 +289,9 @@ const LUCK_CAP=1,GOLD_CAP=2.5,FILL_DECAY=0.9;
 /* how many foes come: more every wave, more again with more heroes and with each Beckoning bell */
 const foeRateW=w=>1.2+0.36*w+0.02*w*w;
 const foeCapW=w=>Math.min(720,150+18*w+0.25*w*w);
+/* never more than this many foes at once, so big parties with many bells stay smooth. A bigger crowd than this
+   makes each foe tougher and worth more instead (see crowd()). */
+const FOE_MAX=700,GEM_MAX=160;
 /* the secret relic: sold in every shop, without end. Each one brings more foes. */
 const BELL={name:'Beckoning bell',rate:0.2,cap:0.15,hp:0.1,dmg:0.1,desc:'It rings out into the dark. Each bell hung for the rest of the run: 20% more foes come, 15% more crowd in at once, and every foe has 10% more health and hits 10% harder. Stacks without end.'};
 const bellCost=(n,w)=>Math.round((40+6*Math.max(1,w))*Math.pow(1.3,n));
@@ -697,7 +700,7 @@ function drawIcon(){
    They are kept in this browser or app, and on claude.ai also in the page's private per-person storage. */
 const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',B64I={};for(let i=0;i<64;i++)B64I[B64[i]]=i;
 const PKEY='lanternfall-profile';
-const PF0=()=>({v:3,t:0,gold:150,arm:{},tp:0,tree:{},best:0,runs:0,wv:0,mut:[],hx:CLASSES.map(()=>0),pt:{},bell:0,set:{shake:1,nums:1,auto:0,split:1,mus:60}});
+const PF0=()=>({v:3,t:0,gold:150,arm:{},tp:0,tree:{},best:0,runs:0,wv:0,mut:[],hx:CLASSES.map(()=>0),pt:{},bell:0,set:{shake:1,nums:1,auto:0,split:1,mus:60,gfx:0}});
 let PF=PF0(),pfRef=null,pfBusy=false,pfAgain=false,pfTimer=0,pfNote='';
 function pfClean(o){
   const p=PF0();if(!o||typeof o!=='object')return p;
@@ -716,7 +719,7 @@ function pfClean(o){
     p.pt[i]=v});
   if(o.tree&&typeof o.tree==='object')for(const id in TNODE)p.tree[id]=clamp(Math.floor(Number(o.tree[id])||0),0,TNODE[id].max);
   if(Array.isArray(o.mut))p.mut=o.mut.filter(k=>MUT[k]).slice(0,MKEYS.length);
-  if(o.set&&typeof o.set==='object')for(const k in p.set)if(k in o.set)p.set[k]=k==='mus'?clamp(Math.round(Number(o.set[k])||0),0,100):o.set[k]?1:0;
+  if(o.set&&typeof o.set==='object')for(const k in p.set)if(k in o.set)p.set[k]=k==='mus'?clamp(Math.round(Number(o.set[k])||0),0,100):k==='gfx'?clamp(Number(o.set[k])|0,0,2):o.set[k]?1:0;
   return p;
 }
 try{const raw=localStorage.getItem(PKEY);if(raw)PF=pfClean(JSON.parse(raw))}catch(e){}
@@ -756,11 +759,17 @@ const treeSpent=()=>Object.values(PF.tree).reduce((a,b)=>a+b,0);
 /* ===== 04-state.js ===== */
 /* ---------- canvas size ---------- */
 let W=1,H=1,DPR=1,zoom=1;
+/* graphics quality: 0 full, 1 lighter, 2 lightest. Lighter draws the field at a lower resolution and skips small
+   touches (foe shadows, status glows, extra sparks). The Auto setting moves between them by how smoothly frames come. */
+let GQ=0,PCAP=380;
+const FOG_DIV=2;
+const GQ_RES=[1,0.8,0.62],GQ_PARTS=[380,200,90],GQ_NAME=['full','lighter','lightest'];
+function setGQ(q){q=clamp(q|0,0,2);if(q===GQ)return;GQ=q;PCAP=GQ_PARTS[q];resize()}
 const vZoom=(w,h,lo)=>clamp(Math.min(w/980,h/640),lo||0.6,1.25);
 function resize(){
   const r=cv.getBoundingClientRect();W=Math.max(1,r.width);H=Math.max(1,r.height);
-  DPR=Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);
-  fog.width=Math.max(1,Math.round(W/2));fog.height=Math.max(1,Math.round(H/2));
+  DPR=Math.min(2,window.devicePixelRatio||1)*GQ_RES[GQ];cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);
+  fog.width=Math.max(1,Math.round(W/FOG_DIV));fog.height=Math.max(1,Math.round(H/FOG_DIV));
   zoom=vZoom(W,H);
 }
 resize();
@@ -929,8 +938,8 @@ const eliteChance=()=>Math.min(0.12,0.012+0.0015*S.wave)*(S.mut.includes('elitet
 function spawnFoe(k,x,y){
   const F=FOES[k];if(x===undefined)[x,y]=edgePoint(40);
   const n=S.players.length,w=S.wave;
-  const hm=S.demo?2.5:hpMul(w)*(1+0.35*(n-1))*S.foeHp*foeTough(),dm=S.demo?1:dmgMul(w)*S.foeDmg*foeHard();
-  const e={id:S.id++,k,x,y,hp:F.hp*hm,max:F.hp*hm,r:F.r,spd:F.spd*rand(0.9,1.1)*S.foeSpd,dmg:F.dmg*dm,xp:F.xp,vx:0,vy:0,fl:0,ph:Math.random()*TAU,cd:rand(1,3),
+  const cw=k==='boss'?1:crowd(),hm=S.demo?2.5:hpMul(w)*(1+0.35*(n-1))*S.foeHp*foeTough()*cw,dm=S.demo?1:dmgMul(w)*S.foeDmg*foeHard()*Math.sqrt(cw);
+  const e={id:S.id++,k,x,y,hp:F.hp*hm,max:F.hp*hm,r:F.r,spd:F.spd*rand(0.9,1.1)*S.foeSpd,dmg:F.dmg*dm,xp:F.xp*cw,cw,vx:0,vy:0,fl:0,ph:Math.random()*TAU,cd:rand(1,3),
     oh:[0,0,0,0],th:[0,0,0,0],blT:0,bld:0,blo:-1,elite:false,boss:false,dead:false,bn:0,bd:0,bo:-1,pn:0,pd:0,po:-1,ch:0,cs:0,fz:0,sk:0,dt:0,tick:0.5,tr:null,dr:1,tg:null,tgT:0};
   if(!S.demo&&k!=='boss'&&k!=='mite'&&w>=2&&Math.random()<eliteChance())makeElite(e);
   S.foes.push(e);return e;
@@ -962,7 +971,10 @@ function closeIn(){
   for(let i=0;i<N;i++){const a=i/N*TAU;spawnFoe(S.wave>6&&i%3===0?'brute':'shade',t.x+Math.cos(a)*R,t.y+Math.sin(a)*R)}
   S.banner={txt:'They close in from every side',t:0};
 }
-const foeCap=()=>Math.round(foeCapW(S.wave)*(1+0.3*(S.players.length-1))*(1+BELL.cap*S.bell));
+const foeCapRaw=()=>foeCapW(S.wave)*(1+0.3*(S.players.length-1))*(1+BELL.cap*S.bell);
+const foeCap=()=>Math.round(Math.min(FOE_MAX,foeCapRaw()));
+/* how many times bigger the crowd would be without the ceiling: each foe gets that much more health and light, and hits a little harder */
+const crowd=()=>S.demo?1:Math.max(1,foeCapRaw()/FOE_MAX);
 /* the run is a chain of waves; each one is harder, and every fifth ends with a boss and then the shop */
 function director(dt){
   if(S.demo){S.acc+=7*dt;while(S.acc>=1){S.acc-=1;if(S.foes.length<90)spawnFoe(Math.random()<0.75?'shade':'moth')}return}
@@ -997,7 +1009,7 @@ function endWave(){
   S.cleared=S.wave;S.waveOn=false;
   if(!S.online||S.online==='host')waveDone(S.wave);
   if(S.wave%SHOP_EVERY===0){
-    for(const e of S.foes){if(!e.dead&&S.parts.length<380)for(let i=0;i<3;i++)S.parts.push({x:e.x,y:e.y,vx:rand(-80,80),vy:rand(-120,20),t:0,life:0.5,c:PARTC[e.k],s:3})}
+    for(const e of S.foes){if(!e.dead&&S.parts.length<PCAP)for(let i=0;i<3;i++)S.parts.push({x:e.x,y:e.y,vx:rand(-80,80),vy:rand(-120,20),t:0,life:0.5,c:PARTC[e.k],s:3})}
     S.foes=[];S.shots=S.shots.filter(s=>s.c>=0);S.pools=S.pools.filter(q=>q.o>=0);
     for(const g of S.gems){const p=nearestPlayer(g.x,g.y)||S.players[0];collect(g,p)}S.gems=[];
     while(S.xp>=S.next)levelUp();
@@ -1080,7 +1092,7 @@ function aoe(x,y,R,d,slot,src,el,kb){
   near(x,y,R+40,e=>{const dx=e.x-x,dy=e.y-y,q=Math.hypot(dx,dy)||1;if(q<R+e.r)hurt(e,d,dx/q,dy/q,kb||0,slot,src,el)});
 }
 function drop(x,y,k,v){
-  if(k==='xp'&&S.gems.length>320){const g=S.gems[Math.random()*S.gems.length|0];if(g.k==='xp'){g.v+=v;return}}
+  if((k==='xp'||k==='gold')&&S.gems.length>GEM_MAX)for(let i=0;i<8;i++){const g=S.gems[Math.random()*S.gems.length|0];if(g.k===k&&!g.gone){g.v+=v;return}}
   const g={x,y,k,v,m:0,sp:0,to:-1};
   if(k==='xp'||k==='gold'){for(const p of S.players)if(!p.down&&(p.uq.lodestone||(k==='gold'&&p.meta.t.f5))){g.m=1;g.to=p.slot;g.sp=300;break}}
   S.gems.push(g);
@@ -1116,11 +1128,11 @@ function kill(e,p,src){
   }else{
     drop(e.x,e.y,'xp',Math.max(1,Math.round(e.xp*(1+0.05*(S.wave-1))*gm)));
     const gc=e.elite?1:(0.06+(p&&p.uq.bloodmoon?0.12:0));
-    if(!S.demo&&Math.random()<gc){const n=e.elite?3+(Math.random()*3|0):1;for(let i=0;i<n;i++)drop(e.x+rand(-14,14),e.y+rand(-10,10),'gold',Math.max(1,Math.round((1+Math.min(S.wave,30)*0.03)*gm)))}
+    if(!S.demo&&Math.random()<gc){const n=e.elite?3+(Math.random()*3|0):1;for(let i=0;i<n;i++)drop(e.x+rand(-14,14),e.y+rand(-10,10),'gold',Math.max(1,Math.round((1+Math.min(S.wave,30)*0.03)*gm*(e.cw||1))))}
     if(!S.demo&&!S.mut.includes('nomercy')&&(e.elite||Math.random()<0.008))drop(e.x+8,e.y,'heart',0);
     if(e.elite&&!S.demo){if(Math.random()<0.06)drop(e.x-10,e.y,'item',itemCode('g'+(Math.random()<0.25?2:1)+(Math.random()*5|0),S.wave));if(Math.random()<0.015)drop(e.x,e.y-10,'item',itemCode('r'+(Math.random()*RLK.length|0),S.wave))}
   }
-  const n=S.parts.length<380?(e.boss?40:5):0,col=PARTC[e.k];
+  const n=S.parts.length<PCAP?(e.boss?40:5):0,col=PARTC[e.k];
   for(let i=0;i<n;i++)S.parts.push({x:e.x,y:e.y,vx:rand(-120,120),vy:rand(-150,60),t:0,life:rand(0.3,0.6),c:col,s:rand(2,4)});
 }
 function hatch(p){p.relic.h=true;const R=RELIC[p.relic.id];S.banner={txt:`P${p.slot+1}'s ${R.name} became ${R.hn}`,t:0};sfx('level');recalc(p);
@@ -1296,7 +1308,7 @@ function spawnMinion(p,type,o){
   const a=Math.random()*TAU,x=o.x!==undefined?o.x:p.x+Math.cos(a)*24,y=o.y!==undefined?o.y:p.y+Math.sin(a)*14;
   const m={mn:1,t:type,id:S.mid++,o:p.slot,x,y,r:T.r*(w.evo&&type!=='turret'?1.25:1),hp,max:hp,cd:0.4,tg:0,rt:0,ix:Math.random()*TAU,lg:0,inv:0.6,fl:0,ph:Math.random()*TAU,vx:0,vy:0,face:1,life:o.life||0,tmp:o.tmp||0,evo:w.evo?1:0};
   S.minions.push(m);p.mc[type]=(p.mc[type]||0)+1;
-  if(S.parts.length<380)for(let i=0;i<4;i++)S.parts.push({x,y:y+4,vx:rand(-60,60),vy:rand(-110,-30),t:0,life:rand(0.3,0.5),c:type==='fmoth'?'#bff0ff':type==='wisp'?'#ffd08a':'#8fe39a',s:rand(2,3)});
+  if(S.parts.length<PCAP)for(let i=0;i<4;i++)S.parts.push({x,y:y+4,vx:rand(-60,60),vy:rand(-110,-30),t:0,life:rand(0.3,0.5),c:type==='fmoth'?'#bff0ff':type==='wisp'?'#ffd08a':'#8fe39a',s:rand(2,3)});
   return m;
 }
 function summonTick(p,id,w,dt){
@@ -1312,7 +1324,7 @@ function minionDmg(p,m){
 }
 function minionDeath(m,p){
   const rb=tl(p,'rotburst');if(rb&&m.t!=='turret'){aoe(m.x,m.y,72,(20+20*rb)*p.st.mdmg*p.st.dmg,p.slot,'rot',EP,160);addFx({k:'ring',x:m.x,y:m.y,r:72,t:0,life:0.35,c:p.slot})}
-  if(S.parts.length<380)for(let i=0;i<6;i++)S.parts.push({x:m.x,y:m.y,vx:rand(-90,90),vy:rand(-120,40),t:0,life:rand(0.3,0.5),c:m.t==='turret'?'#b8a27a':'#5d9e5c',s:rand(2,3)});
+  if(S.parts.length<PCAP)for(let i=0;i<6;i++)S.parts.push({x:m.x,y:m.y,vx:rand(-90,90),vy:rand(-120,40),t:0,life:rand(0.3,0.5),c:m.t==='turret'?'#b8a27a':'#5d9e5c',s:rand(2,3)});
 }
 function mGrid(){mgrid.clear();for(const m of S.minions){const k=gkey(Math.floor(m.x/32),Math.floor(m.y/32));let a=mgrid.get(k);if(!a){a=[];mgrid.set(k,a)}a.push(m)}}
 function updMinions(dt){
@@ -1479,15 +1491,27 @@ function updFoes(dt,vw,vh){
     }
     e.x+=(dx*sp+e.vx)*dt;e.y+=(dy*sp+e.vy)*dt;
     const dec=Math.max(0,1-dt*7);e.vx*=dec;e.vy*=dec;
-    near(e.x,e.y,e.r+40,o=>{
-      if(o.id<=e.id)return;let ox=o.x-e.x,oy=o.y-e.y;const q=ox*ox+oy*oy,R=e.r+o.r;if(q>=R*R||q===0)return;
-      const dd=Math.sqrt(q),push=(R-dd)*0.5;ox/=dd;oy/=dd;
-      const fe=e.boss?0:o.boss?1:0.5;e.x-=ox*push*fe;e.y-=oy*push*fe;o.x+=ox*push*(1-fe);o.y+=oy*push*(1-fe);
-    });
     if(e.fz<=0)for(const p of S.players)if(!p.down&&p.inv<=0&&d2(e.x,e.y,p.x,p.y)<(e.r+12)*(e.r+12)){hurtPlayer(p,e.dmg);if(e.tr&&e.tr.includes('vamp'))e.hp=Math.min(e.max,e.hp+e.max*0.1)}
     /* a foe left far behind every hero comes back in at the edge of someone's view */
     if(!e.boss){const np=tp||nearestPlayer(e.x,e.y);if(np){const [qw,qh]=viewSize(np);if(Math.abs(e.x-np.x)>qw/2+420||Math.abs(e.y-np.y)>qh/2+420){[e.x,e.y]=edgePoint(40);e.vx=e.vy=0}}}
   }
+  separate();
+}
+/* foes push apart. Each nearby pair is looked at once, cell by cell with the cells beside it; a boss reaches
+   further than one cell, so it looks around itself. */
+function pushPair(e,o){
+  let ox=o.x-e.x,oy=o.y-e.y;const q=ox*ox+oy*oy,R=e.r+o.r;if(q>=R*R||q===0)return;
+  const dd=Math.sqrt(q),push=(R-dd)*0.5;ox/=dd;oy/=dd;
+  const fe=e.boss?0:o.boss?1:0.5;e.x-=ox*push*fe;e.y-=oy*push*fe;o.x+=ox*push*(1-fe);o.y+=oy*push*(1-fe);
+}
+const NBR=[1,60000-1,60000,60000+1];
+function separate(){
+  for(const [k,a] of grid){
+    for(let i=0;i<a.length;i++){const e=a[i];if(e.dead||e.boss)continue;for(let j=i+1;j<a.length;j++){const o=a[j];if(!o.dead&&!o.boss)pushPair(e,o)}}
+    for(const dk of NBR){const b=grid.get(k+dk);if(!b)continue;
+      for(const e of a){if(e.dead||e.boss)continue;for(const o of b)if(!o.dead&&!o.boss)pushPair(e,o)}}
+  }
+  for(const e of S.foes)if(e.boss&&!e.dead)near(e.x,e.y,e.r+40,o=>{if(o!==e&&!o.dead&&(!o.boss||o.id>e.id))pushPair(e,o)});
 }
 function updGems(dt){
   for(const g of S.gems){
@@ -1971,6 +1995,8 @@ function metaHTML(tab){
     const row=(k,n,d)=>`<div class="ar"><b>${n}</b><span class="ds">${d}</span><button class="rdy sm" data-a="set" data-id="${k}" aria-pressed="${!!PF.set[k]}" style="--pc:var(--mint)">${PF.set[k]?'On':'Off'}</button></div>`;
     return `<div class="arm">${row('auto','Auto-pick upgrades','Level-ups pick an upgrade for you without stopping the game, the way an AI helper would.')}${row('split','Split screen','Players on one computer each get their own part of the screen and can roam apart. Turn it off to share one view.')}
       <div class="ar"><b>Music volume</b><span class="rk">${PF.set.mus}%</span><span class="ds">Heavy tracks made for Lanternfall. M mutes all sound.</span><div class="row sm" style="grid-column:1/-1"><button class="ghost sm" data-a="mus" data-id="-10" aria-label="Music quieter">Quieter</button><button class="ghost sm" data-a="mus" data-id="10" aria-label="Music louder">Louder</button></div></div>
+      <div class="ar"><b>Graphics</b><span class="rk">${['Auto','Full','Fast'][PF.set.gfx|0]}</span><span class="ds">${(PF.set.gfx|0)===0?`Auto draws lighter when the game starts to lag, and fuller again when it runs smoothly. Now: ${GQ_NAME[GQ]}.`:(PF.set.gfx|0)===1?'Always the full picture, even when the game lags.':'Always the lightest picture: lower resolution and fewer small effects, for slower computers.'}</span>
+        <div class="row sm" style="grid-column:1/-1">${['Auto','Full','Fast'].map((n,i)=>`<button class="${(PF.set.gfx|0)===i?'rdy':'ghost'} sm" data-a="gfx" data-id="${i}" aria-pressed="${(PF.set.gfx|0)===i}" style="--pc:var(--mint)">${n}</button>`).join('')}</div></div>
       ${row('shake','Screen shake','The view shakes on big hits.')}${row('nums','Damage numbers','Numbers rise from foes you hit.')}
       ${SA?`<div class="ar"><b>Full screen</b><span class="ds">F11 also switches it.</span><button class="ghost sm" data-a="fs">Switch</button></div>`:''}</div>
       <p class="hint">Best run: wave ${PF.best}. Runs played: ${PF.runs}.</p>`;
@@ -1985,8 +2011,9 @@ function metaAct(a,id){
     PF.tree[id]=r+1;pfSave();sfx('gem');metaChanged()}
   else if(a==='treereset'){PF.tree={};pfSave();metaChanged()}
   else if(a==='mut'){if(!MUT[id])return;PF.mut=PF.mut.includes(id)?PF.mut.filter(k=>k!==id):PF.mut.concat(id);pfSave()}
-  else if(a==='set'){if(!(id in PF.set)||id==='mus')return;PF.set[id]=PF.set[id]?0:1;pfSave();if(id==='auto')autoBtn()}
+  else if(a==='set'){if(!(id in PF.set)||id==='mus'||id==='gfx')return;PF.set[id]=PF.set[id]?0:1;pfSave();if(id==='auto')autoBtn()}
   else if(a==='mus'){PF.set.mus=clamp((PF.set.mus|0)+(Number(id)||0),0,100);pfSave();musVol()}
+  else if(a==='gfx'){PF.set.gfx=clamp(Number(id)|0,0,2);pfSave();PERF.hold=0;PERF.fails=0;setGQ(PF.set.gfx===2?2:0);PERF.ema=16.7;PERF.down=PERF.up=0}
   else if(a==='pt'||a==='ptreset'||a==='ptc'||a==='ptz'){ptAct(a,id);return}
   else if(a==='reset0'||a==='reset1'){UI.rst=a==='reset1'?1:0}
   else if(a==='reset2'){if(NET||UI.rst!==1)return;pfReset();UI.rst=2;sfx('down');onProfile()}
@@ -2006,35 +2033,65 @@ const FXC={4:{light:'#ffc08a',main:'#ff7a30'},5:{light:'#e0f8ff',main:'#7fd8ff'}
 const fxCol=c=>c>=0&&c<4?PCOL[c]:FXC[c]||FXC[-1];
 const TXC={'-1':'#f2fbff','-2':'#8dffa8','-3':'#ffd76a','-4':'#ffe066','-5':'#bff4ff','-6':'#ffb070'};
 function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+const TXP=new Map(),FONT13=`800 13px ${FONT}`,FONT15=`800 15px ${FONT}`;
+function txtPic(s,font,col){const id=font+'|'+col+'|'+s;let o=TXP.get(id);if(o)return o;
+  if(TXP.size>400)TXP.clear();
+  const m=ctx.font;ctx.font=font;const w=Math.ceil(ctx.measureText(s).width)+8;ctx.font=m;
+  const c=document.createElement('canvas'),h=24;c.width=w*SC;c.height=h*SC;const g=c.getContext('2d');g.scale(SC,SC);
+  g.font=font;g.textAlign='center';g.textBaseline='alphabetic';g.lineWidth=4;g.strokeStyle='rgba(0,0,0,0.6)';g.lineJoin='round';g.strokeText(s,w/2,17);g.fillStyle=col;g.fillText(s,w/2,17);
+  o={c,w,h};TXP.set(id,o);return o}
 function txt(s,x,y,col){ctx.lineWidth=4;ctx.strokeStyle='rgba(0,0,0,0.6)';ctx.lineJoin='round';ctx.strokeText(s,x,y);ctx.fillStyle=col;ctx.fillText(s,x,y)}
+/* small pictures drawn once and reused: foes on screen number in the hundreds, so each is one image, not many shapes */
+const PIC={};
+function pic(id,w,h,ox,oy,fn){let o=PIC[id];if(o)return o;
+  const c=document.createElement('canvas');c.width=Math.max(1,Math.ceil(w*SC));c.height=Math.max(1,Math.ceil(h*SC));
+  const g=c.getContext('2d');g.scale(SC,SC);g.translate(ox,oy);fn(g);return PIC[id]={c,w,h,ox,oy}}
+const MOTH_R=24;
 function drawMoth(x,y,r,ph,fl,a,b,c){
-  const f=0.35+0.65*Math.abs(Math.sin(S.t*22+ph));
-  ctx.save();ctx.translate(x,y-r*0.4);
-  ctx.fillStyle=fl?'#fff':a;
-  for(const s of [-1,1]){ctx.beginPath();ctx.ellipse(s*r*0.55,r*0.35,r*0.6*f,r*0.45,s*-0.5,0,TAU);ctx.fill()}
-  ctx.fillStyle=fl?'#fff':b;
-  for(const s of [-1,1]){ctx.beginPath();ctx.ellipse(s*r*0.7,-r*0.15,r*0.85*f,r*0.6,s*0.35,0,TAU);ctx.fill()}
-  if(!fl){ctx.fillStyle=c;for(const s of [-1,1]){ctx.beginPath();ctx.arc(s*r*0.75*f,-r*0.2,r*0.15,0,TAU);ctx.fill()}}
-  ctx.fillStyle='#1d1328';ctx.beginPath();ctx.ellipse(0,0,r*0.26,r*0.62,0,0,TAU);ctx.fill();
-  ctx.restore();
+  const fi=Math.round(Math.abs(Math.sin(S.t*22+ph))*5),R=MOTH_R;
+  const o=pic('m'+a+b+c+(fl?1:0)+fi,R*3.6,R*2.4,R*1.8,R*1.1,g=>{const f=0.35+0.65*fi/5;
+    g.fillStyle=fl?'#fff':a;
+    for(const s of [-1,1]){g.beginPath();g.ellipse(s*R*0.55,R*0.35,R*0.6*f,R*0.45,s*-0.5,0,TAU);g.fill()}
+    g.fillStyle=fl?'#fff':b;
+    for(const s of [-1,1]){g.beginPath();g.ellipse(s*R*0.7,-R*0.15,R*0.85*f,R*0.6,s*0.35,0,TAU);g.fill()}
+    if(!fl){g.fillStyle=c;for(const s of [-1,1]){g.beginPath();g.arc(s*R*0.75*f,-R*0.2,R*0.15,0,TAU);g.fill()}}
+    g.fillStyle='#1d1328';g.beginPath();g.ellipse(0,0,R*0.26,R*0.62,0,0,TAU);g.fill()}),k=r/R;
+  ctx.drawImage(o.c,x-o.ox*k,y-r*0.4-o.oy*k,o.w*k,o.h*k);
 }
+const ringPic=(c,r)=>{const rk=Math.round(r);return pic('r'+c+rk,rk*2.2+6,rk*0.76+6,rk*1.1+3,rk*0.38+3,g=>{g.strokeStyle=c;g.globalAlpha=0.8;g.lineWidth=3;g.beginPath();g.ellipse(0,0,rk*1.1,rk*0.38,0,0,TAU);g.stroke()})};
+const icePic=r=>{const rk=Math.round(r);return pic('i'+rk,rk*2+4,rk*2+6,rk+2,rk*1.15+3,g=>{g.fillStyle='rgba(170,230,255,0.45)';g.strokeStyle='rgba(235,250,255,0.9)';g.lineWidth=1.5;g.beginPath();
+  g.moveTo(0,-rk*1.15);g.lineTo(rk*0.95,-rk*0.2);g.lineTo(rk*0.6,rk*0.85);g.lineTo(-rk*0.6,rk*0.85);g.lineTo(-rk*0.95,-rk*0.2);g.closePath();g.fill();g.stroke()})};
+/* the glow around a foe's eyes, as one picture per kind and size */
+function eyePic(key,r,col,halo){
+  const rk=Math.round(r*2)/2,E=EYES[key],s=Math.max(1.6,E.s*rk),pad=halo?s*3+1:s*1.2+1;
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;for(const [px,py] of E.p){x0=Math.min(x0,px*rk);x1=Math.max(x1,px*rk);y0=Math.min(y0,py*rk);y1=Math.max(y1,py*rk)}
+  return pic('e'+key+rk+col+(halo?1:0),x1-x0+pad*2,y1-y0+pad*2,pad-x0,pad-y0,g=>{
+    for(const [px,py] of E.p){const x=px*rk,y=py*rk;
+      if(halo){const h=s*6;g.globalCompositeOperation='lighter';g.drawImage(EG[key],x-h/2,y-h/2,h,h)}
+      else{g.fillStyle=col;g.beginPath();g.arc(x,y,s,0,TAU);g.fill();if(key==='spitter'){g.fillStyle='#0a0d05';g.fillRect(x-s*0.18,y-s*0.8,s*0.36,s*1.6)}}}})}
 function drawFoe(e){
   const bob=e.fz>0?0:foeBob(e);
-  if(e.elite){const c=e.tr&&e.tr.length?ETR[e.tr[0]].c:'#c58bff';ctx.strokeStyle=c;ctx.globalAlpha=0.8;ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(e.x,e.y+e.r*0.9,e.r*1.1,e.r*0.38,0,0,TAU);ctx.stroke();ctx.globalAlpha=1}
+  if(e.elite){const o=ringPic(e.tr&&e.tr.length?ETR[e.tr[0]].c:'#c58bff',e.r);ctx.drawImage(o.c,e.x-o.ox,e.y+e.r*0.9-o.oy,o.w,o.h)}
   if(e.k==='moth')drawMoth(e.x,e.y+bob,e.r,e.ph,e.fl>0,'#4b3d6a','#7d68a8','#d9ccff');
   else{const spr=e.boss?SPR.boss[e.bv|0]:SPR[e.k]||SPR.shade,s=spr.s*e.r/spr.r;
     if(e.boss&&e.ds>0){ctx.globalAlpha=0.35;ctx.drawImage(spr.img,e.x-e.dx*30-s/2,e.y-e.dy*30-s/2,s,s);ctx.globalAlpha=1}
     ctx.drawImage(e.fl>0?spr.white:spr.img,e.x-s/2,e.y-s/2+bob,s,s)}
-  if(e.fz>0){ctx.fillStyle='rgba(170,230,255,0.45)';ctx.strokeStyle='rgba(235,250,255,0.9)';ctx.lineWidth=1.5;ctx.beginPath();
-    ctx.moveTo(e.x,e.y-e.r*1.15);ctx.lineTo(e.x+e.r*0.95,e.y-e.r*0.2);ctx.lineTo(e.x+e.r*0.6,e.y+e.r*0.85);ctx.lineTo(e.x-e.r*0.6,e.y+e.r*0.85);ctx.lineTo(e.x-e.r*0.95,e.y-e.r*0.2);ctx.closePath();ctx.fill();ctx.stroke()}
+  if(e.fz>0){const o=icePic(e.r);ctx.drawImage(o.c,e.x-o.ox,e.y-o.oy,o.w,o.h)}
+}
+const eyeOpen=e=>!(e.fz>0)&&((S.t*0.6+e.ph)%5)>=0.1&&!!EYES[e.boss?'boss':e.k];
+function eyeDots(list){
+  const by=new Map();
+  for(const e of list){if(!eyeOpen(e))continue;const col=e.boss?BOSSES[e.bv|0].e:EYES[e.k].c;let a=by.get(col);if(!a)by.set(col,a=[]);a.push(e)}
+  for(const [col,a] of by){ctx.fillStyle=col;ctx.beginPath();
+    for(const e of a){const E=EYES[e.boss?'boss':e.k],r=e.r,s=Math.max(1.6,E.s*r),bob=foeBob(e);for(const [px,py] of E.p){const x=e.x+px*r,y=e.y+bob+py*r;ctx.moveTo(x+s,y);ctx.arc(x,y,s,0,TAU)}}
+    ctx.fill()}
+  ctx.fillStyle='#0a0d05';
+  for(const e of list)if(e.k==='spitter'&&!e.boss&&eyeOpen(e)){const E=EYES.spitter,r=e.r,s=Math.max(1.6,E.s*r),bob=foeBob(e);for(const [px,py] of E.p)ctx.fillRect(e.x+px*r-s*0.18,e.y+bob+py*r-s*0.8,s*0.36,s*1.6)}
 }
 function eyes(e,halo){
-  const key=e.boss?'boss':e.k,E=EYES[key];if(!E||e.fz>0)return;
-  if(((S.t*0.6+e.ph)%5)<0.1)return;
-  const bob=foeBob(e),r=e.r,s=Math.max(1.6,E.s*r),col=e.boss?BOSSES[e.bv|0].e:E.c;
-  for(const [px,py] of E.p){const x=e.x+px*r,y=e.y+bob+py*r;
-    if(halo){const h=s*6;ctx.drawImage(EG[key],x-h/2,y-h/2,h,h)}
-    else{ctx.fillStyle=col;ctx.beginPath();ctx.arc(x,y,s,0,TAU);ctx.fill();if(key==='spitter'){ctx.fillStyle='#0a0d05';ctx.fillRect(x-s*0.18,y-s*0.8,s*0.36,s*1.6)}}}
+  if(!eyeOpen(e))return;
+  const key=e.boss?'boss':e.k,bob=foeBob(e),r=e.r,o=eyePic(key,r,e.boss?BOSSES[e.bv|0].e:EYES[key].c,true);
+  ctx.drawImage(o.c,e.x-o.ox,e.y+bob-o.oy,o.w,o.h);
   if(e.boss&&halo)for(const [tx,ty] of BOSS_TIPS){const h=(30+Math.sin(S.t*13+tx*5)*6)*r/58;ctx.drawImage(G.ember,e.x+tx*r-h/2,e.y+bob+ty*r-h/2,h,h)}
 }
 /* status glows, elite auras: drawn in the additive light pass */
@@ -2133,26 +2190,28 @@ function drawShot(s){
 }
 const SHOTG={bolt:'p',spit:'spit',esp:'shock',ice:'cold',shard:'cold',lance:'cold',tb:'shock',wb:'fire',flask:'poison',bomb:'fire',cres:'warm',thorn:'mint'};
 function drawGem(g){
-  if(g.k==='heart'){ctx.fillStyle='#ff7a9a';ctx.beginPath();ctx.moveTo(g.x,g.y+6);ctx.bezierCurveTo(g.x-9,g.y-1,g.x-5,g.y-9,g.x,g.y-4);ctx.bezierCurveTo(g.x+5,g.y-9,g.x+9,g.y-1,g.x,g.y+6);ctx.fill();return}
-  if(g.k==='gold'){const w=Math.abs(Math.cos(S.t*4+g.x*0.05))*4+1.5;ctx.fillStyle='#ffcf4a';ctx.beginPath();ctx.ellipse(g.x,g.y,w,5.5,0,0,TAU);ctx.fill();ctx.fillStyle='#fff3b0';ctx.fillRect(g.x-0.8,g.y-3,1.6,6);return}
+  if(g.k==='heart'){const o=pic('heart',20,20,10,10,c=>{c.fillStyle='#ff7a9a';c.beginPath();c.moveTo(0,6);c.bezierCurveTo(-9,-1,-5,-9,0,-4);c.bezierCurveTo(5,-9,9,-1,0,6);c.fill()});ctx.drawImage(o.c,g.x-10,g.y-10,20,20);return}
+  if(g.k==='gold'){const fi=Math.round(Math.abs(Math.cos(S.t*4+g.x*0.05))*4),o=pic('coin'+fi,14,14,7,7,c=>{c.fillStyle='#ffcf4a';c.beginPath();c.ellipse(0,0,fi+1.5,5.5,0,0,TAU);c.fill();c.fillStyle='#fff3b0';c.fillRect(-0.8,-3,1.6,6)});ctx.drawImage(o.c,g.x-7,g.y-7,14,14);return}
   if(g.k==='item'){const r=g.r!==undefined?g.r:itemOf(g.v).rar,col=g.c||(itemOf(g.v).cur?'#ff5d7a':RAR[r].c);ctx.fillStyle='#3a2a1a';rr(g.x-8,g.y-6,16,12,3);ctx.fill();ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();
     ctx.fillStyle=col;ctx.fillRect(g.x-2,g.y-3,4,5);return}
-  const s=g.v>=20?6.5:g.v>=5?5:3.8;
-  ctx.fillStyle=g.v>=20?'#ffc2d4':g.v>=5?'#d7b4ff':'#a9ffcb';
-  ctx.beginPath();ctx.moveTo(g.x,g.y-s*1.35);ctx.lineTo(g.x+s,g.y);ctx.lineTo(g.x,g.y+s*1.35);ctx.lineTo(g.x-s,g.y);ctx.closePath();ctx.fill();
-  ctx.fillStyle=`rgba(255,255,255,${0.55+0.3*Math.sin(S.t*5+g.x*0.1)})`;ctx.beginPath();ctx.moveTo(g.x,g.y-s*1.35);ctx.lineTo(g.x,g.y);ctx.lineTo(g.x-s,g.y);ctx.closePath();ctx.fill();
+  const t=g.v>=20?2:g.v>=5?1:0,fi=Math.round((0.5+0.5*Math.sin(S.t*5+g.x*0.1))*3),s=[3.8,5,6.5][t];
+  const o=pic('gem'+t+fi,20,20,10,10,c=>{c.fillStyle=['#a9ffcb','#d7b4ff','#ffc2d4'][t];
+    c.beginPath();c.moveTo(0,-s*1.35);c.lineTo(s,0);c.lineTo(0,s*1.35);c.lineTo(-s,0);c.closePath();c.fill();
+    c.fillStyle=`rgba(255,255,255,${0.25+0.2*fi})`;c.beginPath();c.moveTo(0,-s*1.35);c.lineTo(0,0);c.lineTo(-s,0);c.closePath();c.fill()});
+  ctx.drawImage(o.c,g.x-10,g.y-10,20,20);
 }
 const pLight=p=>p.lr||(p.st?lightR(p):265);
 /* the view being drawn: where it sits on the screen (CSS pixels) and its zoom */
 let VX=0,VY=0,VW=1,VH=1,VZ=1;
+const HOLE=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);
+  r.addColorStop(0,'rgba(0,0,0,1)');r.addColorStop(0.5,'rgba(0,0,0,0.8)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,128,128);return c})();
 function drawFog(cx,cy){
-  const fw=Math.max(1,Math.min(fog.width,Math.round(VW/2))),fh=Math.max(1,Math.min(fog.height,Math.round(VH/2))),k=fw/VW;
+  const fw=Math.max(1,Math.min(fog.width,Math.round(VW/FOG_DIV))),fh=Math.max(1,Math.min(fog.height,Math.round(VH/FOG_DIV))),k=fw/VW;
   fctx.setTransform(1,0,0,1,0,0);fctx.globalCompositeOperation='source-over';fctx.clearRect(0,0,fw,fh);
   fctx.fillStyle=`rgba(2,7,9,${S.mode==='shop'?0.45:0.68})`;fctx.fillRect(0,0,fw,fh);
   fctx.globalCompositeOperation='destination-out';
-  const hole=(x,y,r,a)=>{const X=((x-cx)*VZ+VW/2)*k,Y=((y-cy)*VZ+VH/2)*k,R=r*VZ*k;if(X<-R||Y<-R||X>fw+R||Y>fh+R)return;
-    const g=fctx.createRadialGradient(X,Y,0,X,Y,R);g.addColorStop(0,`rgba(0,0,0,${a})`);g.addColorStop(0.5,`rgba(0,0,0,${a*0.8})`);g.addColorStop(1,'rgba(0,0,0,0)');
-    fctx.fillStyle=g;fctx.fillRect(X-R,Y-R,R*2,R*2)};
+  const hole=(x,y,r,a)=>{const X=((x-cx)*VZ+VW/2)*k,Y=((y-cy)*VZ+VH/2)*k,R=r*VZ*k;if(X<-R||Y<-R||X>fw+R||Y>fh+R||a<=0)return;
+    fctx.globalAlpha=Math.min(1,a);fctx.drawImage(HOLE,X-R,Y-R,R*2,R*2);fctx.globalAlpha=1};
   for(const p of S.players)hole(p.x,p.y-10,p.down?110:pLight(p),1);
   for(const f of S.fx)if(f.k==='ring'||f.k==='burst'||f.k==='sky')hole(f.x,f.y,(f.r||60)*1.2,0.6*(1-f.t/f.life));
   if(tetherOn())for(const [a,b] of tetherPairs())for(let i=1;i<4;i++){const t=i/4;hole(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,110,0.7)}
@@ -2184,12 +2243,13 @@ function drawView(v,camx,camy,split){
   ctx.fillStyle=GROUND;ctx.fillRect(x0-2,y0-2,vw+4,vh+4);
   shroomsVis.length=0;decor(x0,y0,x1,y1);
   for(const q of S.pools)if(vis(q.x,q.y,q.r))drawPool(q);
+  const fv=S.foes.filter(e=>vis(e.x,e.y,e.r*2)),mv=S.minions.filter(m=>vis(m.x,m.y,30));
   ctx.fillStyle='rgba(0,0,0,0.35)';ctx.beginPath();
-  for(const e of S.foes){if(!vis(e.x,e.y,e.r*2))continue;const rx=e.r*0.85,y=e.y+e.r*0.95;ctx.moveTo(e.x+rx,y);ctx.ellipse(e.x,y,rx,e.r*0.3,0,0,TAU)}
+  if(GQ<2)for(const e of fv){const rx=e.r*0.85,y=e.y+e.r*0.95;ctx.moveTo(e.x+rx,y);ctx.ellipse(e.x,y,rx,e.r*0.3,0,0,TAU)}
   for(const p of S.players){ctx.moveTo(p.x+13,p.y+11);ctx.ellipse(p.x,p.y+11,13,4.5,0,0,TAU)}
-  for(const m of S.minions){if(!vis(m.x,m.y,30))continue;const r=(m.r||9)*0.9;ctx.moveTo(m.x+r,m.y+r);ctx.ellipse(m.x,m.y+r,r,r*0.35,0,0,TAU)}
+  if(GQ<1)for(const m of mv){const r=(m.r||9)*0.9;ctx.moveTo(m.x+r,m.y+r);ctx.ellipse(m.x,m.y+r,r,r*0.35,0,0,TAU)}
   ctx.fill();
-  const list=S.foes.filter(e=>vis(e.x,e.y,e.r*2)).concat(S.players,S.minions.filter(m=>vis(m.x,m.y,30))).sort((a,b)=>a.y-b.y);
+  const list=fv.concat(S.players,mv).sort((a,b)=>a.y-b.y);
   for(const o of list){
     if(o.mn){drawMinion(o);continue}
     if(o.slot===undefined){drawFoe(o);continue}
@@ -2214,18 +2274,19 @@ function drawView(v,camx,camy,split){
     if(au&1)ctx.drawImage(G.ember,p.x-R,p.y-2-R*0.65,R*2,R*1.3);if(au&2)ctx.drawImage(G.shock,p.x-R,p.y-2-R*0.65,R*2,R*1.3);if(au&4)ctx.drawImage(G.poison,p.x-R,p.y-2-R*0.65,R*2,R*1.3)}
   ctx.globalAlpha=0.45;for(const m of S.minions){if(!vis(m.x,m.y,30))continue;const s=m.t==='wisp'||m.t==='blight'||m.t==='drake'?40:22;ctx.drawImage(m.t==='wisp'||m.t==='drake'?G.fire:m.t==='fmoth'||m.t==='rime'?G.cold:m.t==='blight'?G.poison:G['p'+(m.o|0)],m.x-s/2,m.y-14-s/2+ (m.t==='wisp'||m.t==='blight'?0:8),s,s)}
   ctx.globalAlpha=0.55;for(const [x,y] of shroomsVis)ctx.drawImage(G.mint,x-12,y-12,24,24);
-  for(const e of S.foes)if(vis(e.x,e.y,e.r*3))foeLight(e);
+  for(const e of S.foes)if((GQ<1||e.elite||e.boss)&&vis(e.x,e.y,e.r*3))foeLight(e);
   ctx.globalAlpha=1;
   if(tetherOn())drawTether();
   drawArcs();
   for(const g of S.gems){if(!vis(g.x,g.y,20))continue;
     if(g.k==='gold'){ctx.drawImage(G.gold,g.x-11,g.y-11,22,22);continue}
     if(g.k==='item'){const col=itemGlow(g);ctx.drawImage(col,g.x-22,g.y-22,44,44);ctx.globalAlpha=0.35;ctx.drawImage(col,g.x-8,g.y-70,16,70);ctx.globalAlpha=1;continue}
+    if(GQ>0&&g.k==='xp'&&g.v<5)continue;
     const s=g.k==='heart'?30:g.v>=20?34:g.v>=5?26:18;
     ctx.drawImage(g.k==='heart'||g.v>=20?G.pink:g.v>=5?G.violet:G.mint,g.x-s/2,g.y-s/2,s,s)}
   for(const s of S.shots){if(!vis(s.x,s.y,30))continue;const k=SHOTG[s.k];if(!k)continue;const gl=k==='p'?G['p'+(s.c>=0?s.c:0)]:G[k],z=s.k==='spit'||s.k==='bomb'?32:s.k==='thorn'?18:24;ctx.drawImage(gl,s.x-z/2,s.y-z/2,z,z)}
   orbits(true);
-  for(const e of S.foes)if(vis(e.x,e.y,e.r*2))eyes(e,true);
+  for(const e of fv)if(GQ<1||e.elite||e.boss)eyes(e,true);
   for(const f of S.fx)drawFx(f);
   for(const q of S.parts){ctx.globalAlpha=Math.max(0,1-q.t/q.life);ctx.fillStyle=q.c;ctx.fillRect(q.x-q.s/2,q.y-q.s/2,q.s,q.s)}
   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
@@ -2233,7 +2294,8 @@ function drawView(v,camx,camy,split){
   ctx.lineCap='round';
   for(const s of S.shots)if(vis(s.x,s.y,20))drawShot(s);
   orbits(false);blades();
-  for(const e of S.foes){if(!vis(e.x,e.y,e.r*2))continue;eyes(e,false);
+  eyeDots(fv);
+  for(const e of fv){
     if(e.elite){const w=Math.max(30,e.r*2),f=e.hf!==undefined?e.hf:Math.max(0,e.hp/e.max);ctx.fillStyle='rgba(0,0,0,0.6)';ctx.fillRect(e.x-w/2,e.y-e.r*1.6,w,4);ctx.fillStyle=e.tr&&e.tr.length?ETR[e.tr[0]].c:'#c58bff';ctx.fillRect(e.x-w/2,e.y-e.r*1.6,w*f,4)}}
   for(const p of S.players)if(p.down&&S.players.length>1){
     ctx.lineWidth=3;ctx.strokeStyle='rgba(255,255,255,0.22)';ctx.beginPath();ctx.arc(p.x,p.y,26,0,TAU);ctx.stroke();
@@ -2246,8 +2308,9 @@ function hudView(v,cx,cy,vis,split){
   ctx.setTransform(DPR,0,0,DPR,0,0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
   const sx=x=>(x-cx)*VZ+VX+VW/2,sy=y=>(y-cy)*VZ+VY+VH/2;
   ctx.textAlign='center';ctx.textBaseline='alphabetic';
-  for(const t of S.texts){ctx.globalAlpha=clamp((0.7-t.t)*4,0,1);const big=typeof t.v==='string'||t.c===-4;ctx.font=`800 ${big?15:13}px ${FONT}`;
-    txt(String(t.v),sx(t.x),sy(t.y)-t.t*40,t.c>=0&&t.c<4?PCOL[t.c].light:TXC[t.c]||'#f2fbff')}
+  for(let ti=GQ?Math.max(0,S.texts.length-(GQ>1?20:35)):0;ti<S.texts.length;ti++){const t=S.texts[ti];ctx.globalAlpha=clamp((0.7-t.t)*4,0,1);const big=typeof t.v==='string'||t.c===-4;
+    const o=txtPic(String(t.v),big?FONT15:FONT13,t.c>=0&&t.c<4?PCOL[t.c].light:TXC[t.c]||'#f2fbff'),X=sx(t.x),Y=sy(t.y)-t.t*40;
+    if(X<VX-o.w||X>VX+VW+o.w||Y<VY-30||Y>VY+VH+30)continue;ctx.drawImage(o.c,X-o.w/2,Y-17,o.w,o.h)}
   ctx.globalAlpha=1;
   if(S.mode==='title')return;
   ctx.font=`700 11px ${FONT}`;
@@ -2553,7 +2616,8 @@ function sync(){
   $('#eHint').textContent=g?'Play again asks the host to start a new run.':'Space or Enter plays again.';
 }
 function setPause(on){
-  if(S.online==='guest'){if(S.mode==='play'||S.mode==='pause'){NET.pz++;netPres({pz:NET.pz})}return}
+  if(S.online==='guest'){if(NET&&NET.recon){leaveOnline(`You left game ${NET.code}. Press "Rejoin game ${NET.code}" to go back in.`,true);return}
+    if(S.mode==='play'||S.mode==='pause'){NET.pz++;netPres({pz:NET.pz})}return}
   if(on&&S.mode==='play')S.mode='pause';else if(!on&&S.mode==='pause')S.mode='play';for(const k in touch)delete touch[k];sync();
 }
 function endGame(){
@@ -2697,9 +2761,17 @@ function onProfile(){musBtn();autoBtn();if(S&&S.mode==='title'){if(UI.metaOpen)r
    its shop actions. Gold, the armory and talents stay on each person's own computer. */
 let NET=null,ROOM=null,netState='checking',netNote='',busy=false,listKey='';
 /* raise whenever the snapshot or the messages change, so players on different versions are told to update */
-const PROTO=5;
+const PROTO=6;
 const SA=!!window.lfDesktop;
-const MYID=Math.random().toString(36).slice(2,10);
+let MYID=Math.random().toString(36).slice(2,10);
+/* rejoining: a friend's computer remembers the game it is in and the name it used there. If the page reloads or
+   the connection drops for good, "Rejoin" goes back in under that same name, and the host hands back the same hero.
+   While the connection is only patchy, a friend keeps trying on their own for this long before giving up. */
+const RJ_KEY='lanternfall-rejoin',RJ_FRESH=10*60000,RECON_MS=60000,REJOIN_HOLD=60000;
+function rjGet(){try{const r=JSON.parse(localStorage.getItem(RJ_KEY)||'null');return r&&typeof r.c==='string'&&/^[A-Z]{4}$/.test(r.c)&&typeof r.id==='string'&&r.id.length<=16&&Date.now()-(+r.t||0)<RJ_FRESH?r:null}catch(e){return null}}
+function rjSet(code){try{localStorage.setItem(RJ_KEY,JSON.stringify({c:code,id:MYID,t:Date.now()}))}catch(e){}}
+function rjClear(){try{localStorage.removeItem(RJ_KEY)}catch(e){}}
+const maxAck=q=>Array.isArray(q.ac)?q.ac.reduce((m,a)=>Math.max(m,Array.isArray(a)?Number(a[0])|0:0),0):0;
 const MISMATCH='Someone here has a different version of Lanternfall. Everyone reload the page, or close and reopen the app, to get the newest one.';
 const NQ={fx:[],tx:[],dd:[]};
 const CODEC='ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -2731,7 +2803,9 @@ async function initNet(){
     if(!(window.claude&&window.claude.use)){netState='off';updateOnlineUI();return}
     const r=await window.claude.use('room');
     if(!r){netState='off';updateOnlineUI();return}
-    ROOM=r;netState='on';updateOnlineUI();
+    ROOM=r;netState='on';
+    {const rj=rjGet();if(rj&&!NET&&!netNote)netNote=`You were in game ${rj.c}. Press "Rejoin game ${rj.c}" to go back in.`}
+    updateOnlineUI();
     setInterval(listGames,1000);
   }catch(e){netState='off';updateOnlineUI()}
 }
@@ -2749,8 +2823,9 @@ function listGames(){
   if(!ROOM||NET||!S||S.mode!=='title')return;
   const ads=[];
   for(const p of ROOM.peers()){if(p.sameTab)continue;const a=p.presence&&p.presence.ad;if(a&&a.v===PROTO&&typeof a.c==='string'&&/^[A-Z]{4}$/.test(a.c)&&!a.f&&!ads.some(x=>x[0]===a.c))ads.push([a.c,clamp(a.n|0,1,4)])}
-  const key=JSON.stringify(ads);if(key===listKey)return;listKey=key;
-  $('#oList').innerHTML=ads.slice(0,6).map(([c,n])=>`<button class="ghost" data-code="${c}">Join game ${c} (${n} of 4)</button>`).join('');
+  const rj=rjGet(),key=JSON.stringify(ads)+(rj?rj.c:'');if(key===listKey)return;listKey=key;
+  $('#oList').innerHTML=(rj?`<button class="rdy" style="--pc:var(--mint)" data-code="${rj.c}" data-rj="1">Rejoin game ${rj.c}</button>`:'')+
+    ads.filter(([c])=>!rj||c!==rj.c).slice(0,6).map(([c,n])=>`<button class="ghost" data-code="${c}">Join game ${c} (${n} of 4)</button>`).join('');
 }
 async function openRoom(code,host){try{return await (SA?ROOM.join('lf-'+code.toLowerCase(),{anchor:!!host}):ROOM.join('lf-'+code.toLowerCase()))}catch(e){return ROOM}}
 async function hostOnline(){
@@ -2765,23 +2840,33 @@ async function hostOnline(){
 }
 const lobbyCode=()=>L.slots.map(s=>[s.j?1:0,s.c,s.r?1:0,s.bot?1:0,s.id||'']);
 function advertise(){if(!NET||NET.role!=='host')return;const n=L.slots.filter(s=>s.j).length;ROOM.presence({ad:{c:NET.code,f:n>=4||(S&&S.online)?1:0,v:PROTO,n}}).catch(()=>{})}
-async function joinOnline(raw){
+async function joinOnline(raw,rejoin){
   if(!ROOM||NET||busy)return;
   const code=String(raw||'').toUpperCase().replace(/[^A-Z]/g,'').slice(0,4);
   if(code.length!==4){netNote='A game code is 4 letters.';updateOnlineUI();return}
+  /* only the Rejoin button takes back the old name, so a second tab joining by code is a player of its own */
   busy=true;netNote='';
-  const r=await openRoom(code,false);busy=false;
+  const r=await openRoom(code,false);
+  if(rejoin){const rj=rjGet();if(rj&&rj.c===code){
+    /* another tab of this browser may still be in the game under that name: give the room a moment to list who is there
+       and a closed page time to drop out, then take a new name if that one is still in use */
+    const sleep=ms=>new Promise(f=>setTimeout(f,ms)),taken=()=>r.peers().some(p=>!p.sameTab&&p.presence&&p.presence.id===rj.id);
+    netNote='Rejoining...';updateOnlineUI();await sleep(1200);
+    for(let i=0;i<24&&taken();i++)await sleep(250);
+    MYID=taken()?Math.random().toString(36).slice(2,10):rj.id;netNote=''}}
+  busy=false;
   NET={role:'guest',code,r,pres:{},host:null,seen:performance.now(),slot:-1,acc:0,lastQ:null,rd:null,pz:0,ag:0,gsel:0,picked:-1,rqn:0,seq:0,acts:[],pend:new Set(),
-    lastGold:null,lastCl:null,lk:'',lvk:'',shk:'',ov:null,full:0,myC:L.slots[0].c,myR:false};
+    lastGold:null,lastCl:null,lk:'',lvk:'',shk:'',ov:null,full:0,myC:L.slots[0].c,myR:false,recon:0,rjT:0,sn:Math.random().toString(36).slice(2,8)};
   L.count=0;
-  netPres({g:code,role:'guest',id:MYID,pv:PROTO,cls:NET.myC,rdy:false,pz:0,ag:0,mt:metaCode(metaOf()),vw:[Math.round(W/zoom),Math.round(H/zoom)]});
+  netPres({g:code,role:'guest',id:MYID,sn:NET.sn,pv:PROTO,cls:NET.myC,rdy:false,pz:0,ag:0,mt:metaCode(metaOf()),vw:[Math.round(W/zoom),Math.round(H/zoom)]});
   renderLobby();
 }
-function leaveOnline(msg){
-  const n=NET;NET=null;netNote=msg||'';
+/* keep: the player did not choose to leave (the connection was lost), so Rejoin stays on offer */
+function leaveOnline(msg,keep){
+  const n=NET;NET=null;netNote=msg||'';if(!keep&&n&&n.role==='guest')rjClear();listKey='';
   if(n){
     if(n.r!==ROOM)n.r.leave().catch(()=>{});
-    else ROOM.presence({g:null,role:null,id:null,cls:null,rdy:null,st:null,s:null,lb:null,pos:null,pk:null,rq:null,pz:null,ag:null,ac:null,mt:null,vw:null}).catch(()=>{});
+    else ROOM.presence({g:null,role:null,id:null,sn:null,cls:null,rdy:null,st:null,s:null,lb:null,pos:null,pk:null,rq:null,pz:null,ag:null,ac:null,mt:null,vw:null}).catch(()=>{});
     ROOM.presence({ad:null}).catch(()=>{});
   }
   L.slots=L.slots.map(s=>s.bot&&n&&n.role==='host'?s:{j:false,c:s.c,r:false,dev:null,bot:false});L.count=0;
@@ -2794,7 +2879,7 @@ function netStatus(){
     if(hs.length<2&&!js.some(s=>s.bot))return `Share code ${NET.code} with your friends.`;
     return hs.every(s=>s.r)?'Starting.':L.slots[0].r?'Waiting for everyone to ready up.':'Pick a hero, then ready up.'}
   if(!NET.host)return 'Looking for the host.';
-  if(NET.full)return NET.host.st==='game'?'That game has already started. You can join when it ends.':'That game is full.';
+  if(NET.full)return NET.host.st==='game'?'That game has already started. If a player has been gone for a minute, you take over their hero. Otherwise you can join when it ends.':'That game is full.';
   if(NET.slot<0)return 'Joining.';
   return NET.myR?'Waiting for the others.':'Pick a hero, then ready up.';
 }
@@ -2839,12 +2924,14 @@ function hostTick(dt){
   const now=performance.now(),N=NET;
   for(const pe of N.r.peers()){if(pe.sameTab)continue;const q=pe.presence;
     if(!q||q.g!==N.code||q.role!=='guest'||typeof q.id!=='string'||q.id.length>16)continue;
-    let g=N.peers[q.id];if(!g){g=N.peers[q.id]={id:q.id,slot:-1,pz:q.pz,ag:q.ag,ack:0,rqn:q.rq?q.rq.n:0,mt:''};}
+    let g=N.peers[q.id];if(!g){g=N.peers[q.id]={id:q.id,slot:-1,pz:q.pz,ag:q.ag,ack:maxAck(q),rqn:q.rq?q.rq.n|0:0,mt:'',sn:q.sn};}
+    /* the same friend back from a reload: start their counters afresh, so nothing they did before is done twice */
+    if(g.sn!==q.sn){g.sn=q.sn;g.pz=q.pz;g.ag=q.ag;g.ack=maxAck(q);g.rqn=q.rq?q.rq.n|0:0}
     g.pres=q;g.seen=now;
   }
   let changed=false;
   for(const id in N.peers){const g=N.peers[id];if(now-g.seen<=(SA?5000:2500))continue;
-    if(g.slot>=0){if(S.online){const p=S.players.find(q=>q.slot===g.slot);if(p&&!p.lost){p.lost=true;S.banner={txt:`P${g.slot+1} lost connection. An AI keeps their hero going.`,t:0};autoPicks();if(S.shop)checkShopDone()}}
+    if(g.slot>=0){if(S.online){const p=S.players.find(q=>q.slot===g.slot);if(p&&!p.lost){p.lost=true;p.oid=id;p.lostAt=now;S.banner={txt:`P${g.slot+1} lost connection. An AI keeps their hero going until they rejoin.`,t:0};autoPicks();if(S.shop)checkShopDone()}}
       else{L.slots[g.slot]={j:false,c:L.slots[g.slot].c,r:false,dev:null,bot:false};changed=true}}
     delete N.peers[id];
   }
@@ -2852,7 +2939,9 @@ function hostTick(dt){
   for(const id in N.peers){const g=N.peers[id],q=g.pres;
     if(g.slot<0){
       if(!S.online){const f=L.slots.findIndex((s,i)=>i>0&&!s.j);if(f>0){g.slot=f;L.slots[f]={j:true,c:0,r:false,dev:null,bot:false,id};changed=true}}
-      else{const p=S.players.find(q=>q.lost&&!q.bot);if(p){g.slot=p.slot;p.lost=false;S.banner={txt:`P${p.slot+1} is back`,t:0};g.pz=q.pz;g.ag=q.ag;g.ack=0;g.rqn=q.rq?q.rq.n:0}}
+      /* a friend coming back gets their own hero; someone new may take a hero whose player has been gone a while */
+      else{const p=S.players.find(q=>q.lost&&!q.bot&&q.oid===id)||S.players.find(q=>q.lost&&!q.bot&&q.slot!==0&&now-(q.lostAt||0)>REJOIN_HOLD);
+        if(p){const back=p.oid===id;g.slot=p.slot;p.lost=false;p.oid=id;S.banner={txt:back?`P${p.slot+1} is back`:`A new player took over P${p.slot+1}`,t:0};g.pz=q.pz;g.ag=q.ag;g.ack=maxAck(q);g.rqn=q.rq?q.rq.n|0:0}}
       if(g.slot<0)continue;
     }
     N.gs[g.slot]=q;
@@ -2889,6 +2978,7 @@ function startOnline(){
 }
 function hostStarted(){
   NQ.fx.length=NQ.tx.length=NQ.dd.length=0;
+  for(const p of S.players){const g=Object.values(NET.peers).find(x=>x.slot===p.slot);if(g)p.oid=g.id}
   for(const id in NET.peers){const g=NET.peers[id],q=g.pres||{};g.pz=q.pz;g.ag=q.ag;g.mt=q.mt;g.rqn=q.rq?q.rq.n|0:0;g.ack=Array.isArray(q.ac)?q.ac.reduce((m,a)=>Math.max(m,Array.isArray(a)?Number(a[0])|0:0),0):0}
   netPres({st:'game',lb:null});advertise();
 }
@@ -2971,20 +3061,30 @@ function guestTick(dt){
   const now=performance.now(),N=NET;let h=null;
   for(const pe of N.r.peers()){if(pe.sameTab)continue;const q=pe.presence;if(q&&q.g===N.code&&q.role==='host'){h=q;break}}
   if(h){N.seen=now;N.host=h}
-  else{
-    if(now-N.seen>(SA?15000:6000)){leaveOnline(N.host?'The host left the game.':SA?`Could not reach game ${N.code}. Check the code and that you are all online. Some school or work networks block direct connections between players.`:`No game found with code ${N.code}.`);return}
-    if(S.online&&S.mode==='play'&&now-N.seen>1500)S.banner={txt:'Waiting for the host',t:0};
+  else if(S.online&&N.slot>=0){
+    /* in a game and the host has gone quiet: keep trying for a while, the game is still there when we get back */
+    if(now-N.seen>1500){N.recon=N.recon||now;S.banner={txt:`Connection lost. Reconnecting${'.'.repeat(1+((now/450|0)%3))} Esc leaves the game.`,t:0}}
+    if(now-N.seen>RECON_MS){leaveOnline(`Lost the connection to game ${N.code}. Press "Rejoin game ${N.code}" to go back in.`,true);return}
   }
-  const hp=N.host;
+  else{
+    if(now-N.seen>(SA?15000:6000)){if(N.host&&N.slot>=0){leaveOnline(`Lost touch with game ${N.code}. If it is still open, press "Rejoin game ${N.code}".`,true);return}
+      leaveOnline(N.host?'The host left the game.':SA?`Could not reach game ${N.code}. Check the code and that you are all online. Some school or work networks block direct connections between players.`:`No game found with code ${N.code}.`);return}
+  }
+  /* in a game, only a host we can see right now counts: its last snapshot from before a drop says nothing new */
+  const hp=h||!S.online?N.host:null;
   if(hp){
     if(hp.pv!==PROTO){if(S.mode==='title'&&N.lk!=='mismatch'){N.lk='mismatch';renderLobby()}}
     else if(hp.st==='game'&&hp.s&&typeof hp.s==='object'){
       const gi=hp.s.gi&&typeof hp.s.gi==='object'?hp.s.gi:{},sl=MYID in gi?clamp(Number(gi[MYID])|0,0,3):-1;
-      if(sl<0){N.full=1;if(S.online){newDemo();renderLobby();sync()}else if(N.lk!=='full'){N.lk='full';renderLobby()}}
-      else{N.full=0;N.slot=sl;
+      if(sl<0){
+        /* the host took us for gone; it hands our hero back as soon as it sees us again */
+        if(S.online){N.recon=N.recon||now;S.banner={txt:`Reconnecting${'.'.repeat(1+((now/450|0)%3))} Esc leaves the game.`,t:0};
+          if(now-N.recon>RECON_MS){leaveOnline(`Could not get back into game ${N.code}. Press "Rejoin game ${N.code}" to try again.`,true);return}}
+        else{N.full=1;if(N.lk!=='full'){N.lk='full';renderLobby()}}}
+      else{N.full=0;N.slot=sl;if(N.recon){N.recon=0;S.banner={txt:'Back in the game',t:0}}
         if(!S.online)enterGuestGame();
         if(hp.s.q!==N.lastQ){N.lastQ=hp.s.q;N.snapAt=now;try{applySnap(hp.s)}catch(e){console.error(e)}}
-        else if(now-(N.snapAt||now)>1500&&S.mode==='play')S.banner={txt:'Waiting for the host',t:0}}
+        else if(now-(N.snapAt||now)>1500&&S.mode==='play'&&!N.recon)S.banner={txt:'Waiting for the host',t:0}}
     }else if(S.online){newDemo();N.myR=false;netPres({rdy:false});renderLobby();sync()}
     else if(S.mode==='title'){
       const lb=Array.isArray(hp.lb)?hp.lb:[],i=lb.findIndex(a=>Array.isArray(a)&&a[4]===MYID);
@@ -2992,6 +3092,8 @@ function guestTick(dt){
       const key=JSON.stringify(lb)+'|'+N.slot+'|'+N.full;if(key!==N.lk){N.lk=key;renderLobby()}
     }
   }
+  /* while we are in this host's game or lobby, remember it, so Rejoin can bring us back */
+  if(N.host&&N.slot>=0&&!N.recon&&now-N.rjT>3000){N.rjT=now;rjSet(N.code)}
   N.acc+=dt;
   if(N.acc>=1/30){N.acc=0;const patch={},vw=[Math.round(W/zoom),Math.round(H/zoom)];
     if(String(vw)!==String(N.pres.vw))patch.vw=vw;
@@ -3117,7 +3219,7 @@ function applySnap(s){
   if(hits)sfx('hit');
   const d=str(5);
   for(let i=0;i+5<=d.length;i+=5){const k=KIND[r1(d,i)]||'shade',px=r2(d,i+1)-2048+cx,py=r2(d,i+3)-2048+cy;
-    if(S.parts.length<380)for(let j=0;j<(k==='boss'?40:5);j++)S.parts.push({x:px,y:py,vx:rand(-120,120),vy:rand(-150,60),t:0,life:rand(0.3,0.6),c:PARTC[k],s:rand(2,4)})}
+    if(S.parts.length<PCAP)for(let j=0;j<(k==='boss'?40:5);j++)S.parts.push({x:px,y:py,vx:rand(-120,120),vy:rand(-150,60),t:0,life:rand(0.3,0.6),c:PARTC[k],s:rand(2,4)})}
   if(S.mode==='level'&&Array.isArray(s.ch)){
     if(s.pr!==S.pr){S.pr=s.pr;N.gsel=0}
     const my=S.players.findIndex(p=>p.slot===N.slot);
@@ -3274,7 +3376,7 @@ $('#eA').addEventListener('click',blurAfter(again));
 $('#eC').addEventListener('click',blurAfter(toTitle));
 $('#oHost').addEventListener('click',blurAfter(hostOnline));
 $('#oJoin').addEventListener('submit',e=>{e.preventDefault();audioOn();joinOnline($('#oCode').value);$('#oCode').blur()});
-$('#oList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;audioOn();joinOnline(b.dataset.code)});
+$('#oList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;audioOn();joinOnline(b.dataset.code,!!b.dataset.rj)});
 $('#oLeave').addEventListener('click',blurAfter(()=>leaveOnline()));
 if(muted){muted=false;toggleMute()}
 musBtn();autoBtn();
@@ -3320,12 +3422,23 @@ async function initDesktop(){
 
 /* ---------- loop and boot ---------- */
 let last=0,bgTimer=0;
+/* Auto graphics: when frames keep coming slowly, draw lighter; when they come easily for a long while, try fuller again.
+   A step back up that brings the slowness back waits longer each time. */
+const PERF={ema:16.7,down:0,up:0,hold:0,fails:0};
+function perfTick(ms){
+  const m=PF.set.gfx|0;if(m){setGQ(m===1?0:2);return}
+  if(document.hidden||S.mode!=='play'||ms<=0||ms>250)return;
+  const P=PERF,now=performance.now();P.ema+=(ms-P.ema)*0.06;
+  if(P.ema>23){P.up=0;P.down+=ms;if(P.down>2500&&GQ<2){setGQ(GQ+1);P.down=0;P.ema=16.7;if(now<P.hold+30000)P.fails++;P.hold=now+45000*(1+P.fails)}}
+  else{P.down=Math.max(0,P.down-ms*0.5);if(P.ema<17.5&&GQ>0&&now>P.hold){P.up+=ms;if(P.up>15000){setGQ(GQ-1);P.up=0;P.hold=now}}else P.up=0}
+}
 function tick(now,draw){
+  if(draw)perfTick(now-last);
   const dt=Math.min(0.05,Math.max(0,(now-last)/1000));last=now;
   pollPads();
   if(S.demo&&S.t>150&&S.mode==='title')newDemo();
   if(S.online==='guest')guestSim(dt);
-  else if(S.mode==='play'||S.mode==='title'){if(dt>0.025){step(dt/2);if(S.mode==='play'||S.mode==='title')step(dt/2)}else step(dt)}
+  else if(S.mode==='play'||S.mode==='title'){if(dt>0.034){step(dt/2);if(S.mode==='play'||S.mode==='title')step(dt/2)}else step(dt)}
   else if(S.mode==='shop'||S.mode==='over'){S.t+=dt;decay(dt);camFollow(dt)}
   if(S.mode==='title'&&L.count>0){L.count-=dt;status();if(L.count<=0)startGame()}
   if(NET)netTick(dt);
